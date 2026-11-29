@@ -77,6 +77,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             ChapterStartNode start = new ChapterStartNode();
             AddNode(start);
             start.SetSourcePosition(chapter.ChapterMetadata.EntryNodePosition);
+            start.SetSourceTarget(chapter.Data.FirstStep?.Id ?? Guid.Empty);
 
             Dictionary<IStep, ChapterStepNode> nodes = new Dictionary<IStep, ChapterStepNode>();
             foreach (IStep step in chapter.Data.Steps)
@@ -92,15 +93,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 Connect(start.GetOutputPort(0), firstNode.GetInputPort(0));
             }
 
+            Dictionary<Guid, ChapterStepNode> nodesById = nodes.ToDictionary(pair => pair.Key.Id, pair => pair.Value);
             foreach (KeyValuePair<IStep, ChapterStepNode> entry in nodes)
             {
                 IList<ITransition> transitions = entry.Key.Data.Transitions.Data.Transitions;
                 for (int index = 0; index < transitions.Count; index++)
                 {
-                    IStep target = transitions[index].Data.TargetStepReference.Entity;
-                    if (target != null && nodes.TryGetValue(target, out ChapterStepNode targetNode))
+                    if (nodesById.TryGetValue(transitions[index].Data.TargetStepReference.Id, out ChapterStepNode targetNode))
                     {
-                        Connect(entry.Value.GetOutputPortByName(ChapterStepNode.TransitionPort(index)), targetNode.GetInputPort(0));
+                        Connect(entry.Value.GetOutputPort(index), targetNode.GetInputPort(0));
                     }
                 }
             }
