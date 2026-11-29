@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
@@ -10,8 +11,14 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     {
         internal delegate IRevertableCommand CreateCommand(ChapterPreviewGraph graph, IChapter chapter, out string message);
 
-        internal static void Apply(EditorWindow window, CreateCommand create)
+        internal static void Apply(EditorWindow window, CreateCommand create, Func<bool> confirm = null)
         {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                ShowMessage("Exit Play Mode before editing the process.");
+                return;
+            }
+
             ChapterPreviewGraph graph = (window as IGraphWindow)?.Graph as ChapterPreviewGraph;
             IChapter chapter = graph?.GetActiveChapter();
             if (chapter == null)
@@ -38,6 +45,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             if (command == null)
             {
                 ShowMessage(message);
+                return;
+            }
+
+            if (confirm != null && !confirm())
+            {
                 return;
             }
 
