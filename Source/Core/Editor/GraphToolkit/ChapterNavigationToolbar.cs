@@ -40,7 +40,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             {
                 if (graph.GetActiveChapter() == current)
                 {
-                    ChapterPreview.Reload(current);
+                    ChapterPreview.Reload(graph, current);
                 }
             });
             menu.AddSeparator(string.Empty);
