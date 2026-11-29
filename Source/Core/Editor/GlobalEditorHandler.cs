@@ -66,22 +66,42 @@ namespace VRBuilder.Core.Editor
         /// </summary>
         public static void ApplyStepInspectorMode()
         {
+            GraphViewEditingStrategy previous = strategy as GraphViewEditingStrategy;
             SetDefaultStrategy();
 
-            // Re-feed any open ProcessEditorWindow so the new strategy knows about it.
-            foreach (ProcessEditorWindow window in
-                UnityEngine.Resources.FindObjectsOfTypeAll<ProcessGraphViewWindow>())
+            if (previous != null && strategy is GraphViewEditingStrategy current)
             {
-                if (window != null)
+                current.RestoreSession(previous);
+                bool wasOpen = WindowUtils.IsAnyStepWindowOpen();
+                bool useUITK = StepInspectorModeState.UseUITK;
+                foreach (EditorWindow window in UnityEngine.Resources.FindObjectsOfTypeAll<EditorWindow>())
                 {
-                    strategy.HandleNewProcessWindow(window);
+                    if (window is IStepView view)
+                    {
+                        if (useUITK ? window is DetachedPanelWindow : window is StepWindow)
+                        {
+                            current.HandleNewStepWindow(view);
+                        }
+                        else if (window is DetachedPanelWindow || window is StepWindow)
+                        {
+                            window.Close();
+                        }
+                    }
                 }
+
+                if (wasOpen)
+                {
+                    current.HandleCurrentStepChanged(current.CurrentStep);
+                }
+
+                return;
             }
 
-            // Re-seed the current process so the new strategy populates its CurrentProcess /
-            // CurrentChapter and any UITK panels receive a selection broadcast.
-            string lastProcess = EditorPrefs.GetString(LastEditedProcessNameKey);
-            SetCurrentProcess(lastProcess);
+            SetCurrentProcess(EditorPrefs.GetString(LastEditedProcessNameKey));
+            foreach (ProcessEditorWindow window in UnityEngine.Resources.FindObjectsOfTypeAll<ProcessEditorWindow>())
+            {
+                strategy.HandleNewProcessWindow(window);
+            }
         }
 
         /// <summary>
@@ -164,6 +184,23 @@ namespace VRBuilder.Core.Editor
         public static void StartEditingProcess()
         {
             strategy.HandleStartEditingProcess();
+        }
+
+        internal static bool TrySetProcessEditorMode(bool useGraphToolkit)
+        {
+            if (ProcessEditorMode.GraphToolkit == null ||
+                strategy is GraphViewEditingStrategy editor && !editor.TrySwitchProcessEditor(useGraphToolkit))
+            {
+                return false;
+            }
+
+            EditorPrefs.SetBool(ProcessEditorMode.PreferenceKey, useGraphToolkit);
+            return true;
+        }
+
+        internal static bool TryNavigateInGraphToolkit(IChapter chapter, IStep step)
+        {
+            return strategy is GraphViewEditingStrategy editor && editor.TryNavigateInGraphToolkit(chapter, step);
         }
 
         /// <summary>

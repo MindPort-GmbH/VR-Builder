@@ -9,15 +9,14 @@ namespace VRBuilder.Core.Editor.UI.Windows
     {
         internal static bool CloseProcessEditorWindow()
         {
-            System.Type windowType = typeof(ProcessEditorWindow);
-
-            if (EditorWindow.HasOpenInstances<ProcessEditorWindow>())
+            bool closed = ProcessEditorMode.GraphToolkit?.Close() == true;
+            foreach (ProcessEditorWindow window in Resources.FindObjectsOfTypeAll<ProcessEditorWindow>())
             {
-                ProcessEditorWindow window = EditorWindow.GetWindow<ProcessEditorWindow>();
                 window.Close();
-                return true;
+                closed = true;
             }
-            return false;
+
+            return closed;
         }
 
         /// <summary>

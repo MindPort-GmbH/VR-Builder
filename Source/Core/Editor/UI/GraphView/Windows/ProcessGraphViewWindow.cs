@@ -254,10 +254,20 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             }
         }
 
+        internal void SelectStep(IStep step)
+        {
+            graphView.SelectStep(step, chapterViewContainer.resolvedStyle.width);
+        }
+
         /// <summary>Opens the current process editor and navigates to a live step without reloading its process.</summary>
         internal static void NavigateToStep(IProcess process, IStep step)
         {
-            if (FindLiveStep(process, step) == null) return;
+            ProcessStepSearch.Result selection = FindLiveStep(process, step);
+            if (selection == null || GlobalEditorHandler.TryNavigateInGraphToolkit(selection.Chapters.Last(), selection.Step))
+            {
+                return;
+            }
+
             GlobalEditorHandler.StartEditingProcess();
             ProcessGraphViewWindow window = GetWindow<ProcessGraphViewWindow>();
             window.pendingStepNavigation?.Pause();

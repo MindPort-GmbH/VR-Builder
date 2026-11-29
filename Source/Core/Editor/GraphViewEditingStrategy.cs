@@ -19,30 +19,42 @@ namespace VRBuilder.Core.Editor
     {
         protected ProcessEditorWindow processWindow;
         protected IStepView stepWindow;
+        private IChapter chapterToRestore;
+        private IStep stepToRestore;
 
         public IProcess CurrentProcess { get; protected set; }
         public IChapter CurrentChapter { get; protected set; }
         public IStep CurrentStep { get; protected set; }
 
+        protected bool IsGraphToolkitOpen => ProcessEditorMode.UseGraphToolkit && ProcessEditorMode.GraphToolkit.IsOpen;
+
         /// <inheritdoc/>
         public virtual void HandleNewProcessWindow(ProcessEditorWindow window)
         {
             processWindow = window;
+            IChapter previousChapter = chapterToRestore;
+            IStep previousStep = stepToRestore;
+            chapterToRestore = null;
+            stepToRestore = null;
             processWindow.SetProcess(CurrentProcess);
+
+            if (previousChapter != null && previousChapter != processWindow.GetChapter())
+            {
+                processWindow.SetChapter(previousChapter);
+            }
+
+            if (previousStep != null && window is ProcessGraphViewWindow graphView)
+            {
+                graphView.SelectStep(previousStep);
+            }
         }
 
         /// <inheritdoc/>
         public virtual void HandleNewStepWindow(IStepView window)
         {
             stepWindow = window;
-            if (processWindow == null || processWindow.Equals(null))
-            {
-                HandleCurrentStepChanged(null);
-            }
-            else
-            {
-                HandleCurrentStepChanged(processWindow.GetChapter().ChapterMetadata.LastSelectedStep);
-            }
+            IStep lastSelected = processWindow != null ? processWindow.GetChapter()?.ChapterMetadata.LastSelectedStep : null;
+            stepWindow.SetStep(CurrentStep ?? lastSelected);
         }
 
         /// <inheritdoc/>
@@ -73,11 +85,17 @@ namespace VRBuilder.Core.Editor
             {
                 ProcessAssetManager.Save(CurrentProcess);
             }
+            processWindow = null;
         }
 
         /// <inheritdoc/>
         public virtual void HandleStepWindowClosed(IStepView window)
         {
+            if (stepWindow != window)
+            {
+                return;
+            }
+
             if (CurrentProcess != null)
             {
                 ProcessAssetManager.Save(CurrentProcess);
@@ -89,6 +107,44 @@ namespace VRBuilder.Core.Editor
         /// <inheritdoc/>
         public virtual void HandleStartEditingProcess()
         {
+            if (ProcessEditorMode.UseGraphToolkit && TryOpenGraphToolkit(CurrentChapter ?? CurrentProcess?.Data.FirstChapter))
+            {
+                CloseGraphViewForSwitch();
+                return;
+            }
+
+            OpenGraphView();
+        }
+
+        internal bool TrySwitchProcessEditor(bool useGraphToolkit)
+        {
+            if (useGraphToolkit)
+            {
+                if (processWindow == null || CurrentProcess?.Data.FirstChapter == null)
+                {
+                    return true;
+                }
+
+                if (!TryOpenGraphToolkit(processWindow.GetChapter() ?? CurrentProcess.Data.FirstChapter))
+                {
+                    return false;
+                }
+
+                CloseGraphViewForSwitch();
+            }
+            else if (ProcessEditorMode.GraphToolkit.IsOpen)
+            {
+                chapterToRestore = CurrentChapter;
+                stepToRestore = CurrentStep;
+                OpenGraphView();
+                ProcessEditorMode.GraphToolkit.Close();
+            }
+
+            return true;
+        }
+
+        private void OpenGraphView()
+        {
             if (processWindow == null)
             {
                 processWindow = EditorWindow.GetWindow<ProcessGraphViewWindow>();
@@ -97,6 +153,56 @@ namespace VRBuilder.Core.Editor
             else
             {
                 processWindow.Focus();
+            }
+        }
+
+        private bool TryOpenGraphToolkit(IChapter chapter)
+        {
+            if (chapter == null || !ProcessEditorMode.GraphToolkit.Open(chapter))
+            {
+                return false;
+            }
+
+            if (CurrentChapter != chapter)
+            {
+                CurrentStep = chapter.ChapterMetadata.LastSelectedStep;
+                HandleCurrentChapterChanged(chapter);
+                stepWindow?.SetStep(CurrentStep);
+            }
+
+            return true;
+        }
+
+        internal bool TryNavigateInGraphToolkit(IChapter chapter, IStep step)
+        {
+            if (!ProcessEditorMode.UseGraphToolkit || !TryOpenGraphToolkit(chapter))
+            {
+                return false;
+            }
+
+            CloseGraphViewForSwitch();
+            HandleCurrentStepChanged(step);
+            return true;
+        }
+
+        internal void RestoreSession(GraphViewEditingStrategy previous)
+        {
+            CurrentProcess = previous.CurrentProcess;
+            CurrentChapter = previous.CurrentChapter;
+            CurrentStep = previous.CurrentStep;
+            processWindow = previous.processWindow;
+            chapterToRestore = previous.chapterToRestore;
+            stepToRestore = previous.stepToRestore;
+        }
+
+        private void CloseGraphViewForSwitch()
+        {
+            // Both views share the in-memory process. A view switch does not save or reload it.
+            ProcessEditorWindow previous = processWindow;
+            processWindow = null;
+            if (previous != null)
+            {
+                previous.Close();
             }
         }
 
@@ -114,6 +220,7 @@ namespace VRBuilder.Core.Editor
 
         protected virtual void LoadProcess(IProcess newProcess)
         {
+            bool refreshGraphToolkit = IsGraphToolkitOpen;
             CurrentProcess = newProcess;
             CurrentChapter = null;
             CurrentStep = null;
@@ -121,6 +228,11 @@ namespace VRBuilder.Core.Editor
             if (newProcess != null && EditorConfigurator.Instance.Validation.IsAllowedToValidate())
             {
                 EditorConfigurator.Instance.Validation.Validate(newProcess.Data, newProcess);
+            }
+
+            if (refreshGraphToolkit && !TryOpenGraphToolkit(newProcess?.Data.FirstChapter))
+            {
+                ProcessEditorMode.GraphToolkit.Close();
             }
 
             if (processWindow != null)
@@ -141,14 +253,25 @@ namespace VRBuilder.Core.Editor
         public virtual void HandleCurrentStepModified(IStep step)
         {
             CurrentStep = step;
-            processWindow.GetChapter().ChapterMetadata.LastSelectedStep = step;
+            IChapter chapter = processWindow != null ? processWindow.GetChapter() : CurrentChapter;
+            if (chapter != null)
+            {
+                chapter.ChapterMetadata.LastSelectedStep = step;
+            }
 
             if (EditorConfigurator.Instance.Validation.IsAllowedToValidate())
             {
                 EditorConfigurator.Instance.Validation.Validate(step.Data, CurrentProcess);
             }
 
-            processWindow.RefreshChapterRepresentation();
+            if (processWindow != null)
+            {
+                processWindow.RefreshChapterRepresentation();
+            }
+            else if (chapter != null && IsGraphToolkitOpen)
+            {
+                ProcessEditorMode.GraphToolkit.Refresh(chapter);
+            }
         }
 
         /// <inheritdoc/>
@@ -215,7 +338,14 @@ namespace VRBuilder.Core.Editor
         /// <inheritdoc/>
         public virtual void HandleChapterChangeRequest(IChapter chapter)
         {
-            processWindow.SetChapter(chapter);
+            if (IsGraphToolkitOpen)
+            {
+                TryOpenGraphToolkit(chapter);
+            }
+            else if (processWindow != null)
+            {
+                processWindow.SetChapter(chapter);
+            }
         }
     }
 }

@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEngine;
@@ -7,10 +10,54 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     /// <summary>
     /// Opens a regenerable Graph Toolkit asset without writing back to the source process.
     /// </summary>
-    internal static class ChapterPreview
+    internal sealed class ChapterPreview : IGraphToolkitProcessView
     {
         internal const string CacheFolder = "Assets/VRBuilderGraphToolkitCache";
         private const string MenuPath = "Tools/VR Builder/Preview in Graph Toolkit (experimental)";
+        private const string PreviewPath = CacheFolder + "/Chapter Preview." + ChapterPreviewGraph.Extension;
+
+        [InitializeOnLoadMethod]
+        private static void Register()
+        {
+            ProcessEditorMode.GraphToolkit = new ChapterPreview();
+        }
+
+        bool IGraphToolkitProcessView.IsOpen => PreviewWindows().Any();
+
+        bool IGraphToolkitProcessView.Open(IChapter chapter)
+        {
+            try
+            {
+                return Open(chapter);
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogException(exception);
+                return false;
+            }
+        }
+
+        void IGraphToolkitProcessView.Refresh(IChapter chapter)
+        {
+            Build(chapter, PreviewPath);
+        }
+
+        bool IGraphToolkitProcessView.Close()
+        {
+            EditorWindow[] windows = PreviewWindows().ToArray();
+            foreach (EditorWindow window in windows)
+            {
+                window.Close();
+            }
+
+            return windows.Length > 0;
+        }
+
+        private static IEnumerable<EditorWindow> PreviewWindows()
+        {
+            return Resources.FindObjectsOfTypeAll<EditorWindow>()
+                .Where(window => window is IGraphWindow graphWindow && graphWindow.Graph is ChapterPreviewGraph);
+        }
 
         [MenuItem(MenuPath, false, 16)]
         private static void OpenActiveChapter()
@@ -36,9 +83,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 AssetDatabase.CreateFolder("Assets", "VRBuilderGraphToolkitCache");
             }
 
-            string path = $"{CacheFolder}/Chapter Preview.{ChapterPreviewGraph.Extension}";
-            ChapterPreviewGraph graph = Build(chapter, path);
-            Object previewAsset = AssetDatabase.LoadMainAssetAtPath(GraphDatabase.GetGraphAssetPath(graph));
+            ChapterPreviewGraph graph = Build(chapter, PreviewPath);
+            UnityEngine.Object previewAsset = AssetDatabase.LoadMainAssetAtPath(GraphDatabase.GetGraphAssetPath(graph));
             return previewAsset != null && AssetDatabase.OpenAsset(previewAsset);
         }
 

@@ -17,7 +17,12 @@ namespace VRBuilder.Core.Editor.Menu
         [MenuItem("Window/VR Builder/Process Editor", false, 15)]
         private static void OpenWorkflowEditor()
         {
-            GlobalEditorHandler.SetCurrentProcess(ProcessAssetUtils.GetProcessNameFromPath(RuntimeConfigurator.Instance.GetSelectedProcess()));
+            string name = ProcessAssetUtils.GetProcessNameFromPath(RuntimeConfigurator.Instance.GetSelectedProcess());
+            if (GlobalEditorHandler.GetCurrentProcess()?.Data.Name != name)
+            {
+                GlobalEditorHandler.SetCurrentProcess(name);
+            }
+
             GlobalEditorHandler.StartEditingProcess();
         }
 
