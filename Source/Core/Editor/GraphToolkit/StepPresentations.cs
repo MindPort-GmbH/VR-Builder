@@ -8,8 +8,19 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal static class StepPresentations
     {
         private static IReadOnlyDictionary<string, IGraphToolkitStepPresentation> presentations;
+        private static readonly IReadOnlyDictionary<string, string> coreTypes = new Dictionary<string, string>
+        {
+            { "stepGroup", "Step Group" },
+            { "parallelExecution", "Parallel Execution" },
+            { "endChapter", "End Chapter" }
+        };
 
         internal static IGraphToolkitStepPresentation For(IStep step)
+        {
+            return ForType(step.StepMetadata.StepType);
+        }
+
+        private static IGraphToolkitStepPresentation ForType(string stepType)
         {
             if (presentations == null)
             {
@@ -38,8 +49,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 presentations = registered;
             }
 
-            presentations.TryGetValue(step.StepMetadata.StepType ?? string.Empty, out IGraphToolkitStepPresentation result);
+            presentations.TryGetValue(stepType ?? string.Empty, out IGraphToolkitStepPresentation result);
             return result;
+        }
+
+        internal static IEnumerable<KeyValuePair<string, string>> CreatableSpecialTypes()
+        {
+            ForType(null);
+            return coreTypes.Concat(presentations.Values.Where(presentation => presentation.AllowsCreation)
+                .Select(presentation => new KeyValuePair<string, string>(presentation.StepType, presentation.Label)));
         }
 
         internal static string LabelFor(IStep step, IGraphToolkitStepPresentation presentation)
@@ -50,21 +68,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             string stepType = step.StepMetadata.StepType;
-            switch (stepType)
+            if (string.IsNullOrEmpty(stepType) || stepType == "default")
             {
-                case null:
-                case "":
-                case "default":
-                    return string.Empty;
-                case "stepGroup":
-                    return "Step Group";
-                case "parallelExecution":
-                    return "Parallel Execution";
-                case "endChapter":
-                    return "End Chapter";
-                default:
-                    return $"Unsupported Step ({stepType})";
+                return string.Empty;
             }
+
+            return coreTypes.TryGetValue(stepType, out string label) ? label : $"Unsupported Step ({stepType})";
         }
 
         internal static bool CanEditConnections(IStep step)

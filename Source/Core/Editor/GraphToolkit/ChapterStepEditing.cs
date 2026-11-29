@@ -17,13 +17,26 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     {
         internal static IRevertableCommand CreateAddCommand(ChapterPreviewGraph graph, IChapter chapter, out string message)
         {
+            return CreateAddCommand(graph, chapter, "default", out message);
+        }
+
+        internal static IRevertableCommand CreateAddCommand(ChapterPreviewGraph graph, IChapter chapter, string stepType, out string message)
+        {
             if (!graph.TryBindOriginalNodes(chapter, out ChapterStartNode entry, out Dictionary<IStep, ChapterStepNode> nodes, out message))
             {
                 return null;
             }
 
+            string name = stepType == "default" ? "Step"
+                : StepPresentations.CreatableSpecialTypes().FirstOrDefault(option => option.Key == stepType).Value;
+            if (name == null)
+            {
+                message = "This Step type cannot be created in Graph Toolkit.";
+                return null;
+            }
+
             float right = nodes.Values.Aggregate(entry.Position.x, (x, node) => Mathf.Max(x, node.Position.x));
-            IStep step = EntityFactory.CreateStep("Step", new Vector2(right + 260f, entry.Position.y));
+            IStep step = EntityFactory.CreateStep(name, new Vector2(right + 260f, entry.Position.y), stepType);
             IList<ITransition> transitions = step.Data.Transitions.Data.Transitions;
             if (transitions.Count == 0)
             {
@@ -60,10 +73,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             string stepType = step.StepMetadata.StepType;
-            if ((!string.IsNullOrEmpty(stepType) && stepType != "default") ||
-                step.Data.Behaviors.Data.Behaviors.Any(behavior => behavior is ExecuteChapterBehavior || behavior is ExecuteChaptersBehavior))
+            bool knownType = string.IsNullOrEmpty(stepType) || stepType == "default" ||
+                StepPresentations.CreatableSpecialTypes().Any(option => option.Key == stepType);
+            bool hasPopulatedChapter = step.Data.Behaviors.Data.Behaviors.OfType<ExecuteChapterBehavior>()
+                .Any(behavior => behavior.Data.Chapter?.Data.Steps.Count > 0) ||
+                step.Data.Behaviors.Data.Behaviors.OfType<ExecuteChaptersBehavior>()
+                    .SelectMany(behavior => behavior.Data.SubChapters).Any(path => path.Chapter?.Data.Steps.Count > 0);
+            if (!knownType || hasPopulatedChapter)
             {
-                message = "Special and composite Steps can be removed in the classic Process Editor.";
+                message = "Use the classic Process Editor to remove unsupported Steps or Steps with populated sub-chapters.";
                 return null;
             }
 
