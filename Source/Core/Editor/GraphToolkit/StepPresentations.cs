@@ -79,7 +79,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal static bool CanEditConnections(IStep step)
         {
             string stepType = step.StepMetadata.StepType;
-            return string.IsNullOrEmpty(stepType) || stepType == "default" || For(step)?.AllowsConnectionEditing == true;
+            return string.IsNullOrEmpty(stepType)
+                || stepType is "default" or "stepGroup" or "parallelExecution"
+                || For(step)?.AllowsConnectionEditing == true;
         }
     }
 }
