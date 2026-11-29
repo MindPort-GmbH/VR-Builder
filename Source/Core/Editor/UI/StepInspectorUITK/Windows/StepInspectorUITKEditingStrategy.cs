@@ -48,9 +48,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows
         /// <inheritdoc/>
         public override void HandleStepWindowClosed(IStepView window)
         {
-            stepViews.Remove(window);
-
-            if (CurrentProcess != null)
+            if (stepViews.Remove(window) && CurrentProcess != null)
             {
                 ProcessAssetManager.Save(CurrentProcess);
             }
@@ -86,15 +84,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows
         /// <inheritdoc/>
         public override void HandleCurrentStepModified(IStep step)
         {
-            CurrentStep = step;
-            processWindow.GetChapter().ChapterMetadata.LastSelectedStep = step;
-
-            if (EditorConfigurator.Instance.Validation.IsAllowedToValidate())
-            {
-                EditorConfigurator.Instance.Validation.Validate(step.Data, CurrentProcess);
-            }
-
-            processWindow.RefreshChapterRepresentation();
+            base.HandleCurrentStepModified(step);
 
             // Re-bind (not full rebuild) so the drag-reorder fast-path in DetachedPanelWindow.MarkDirty stays live.
             foreach (IStepView view in stepViews)
@@ -157,7 +147,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows
 
         private IStep CurrentSelectedStep()
         {
-            return CurrentChapter?.ChapterMetadata?.LastSelectedStep;
+            return IsGraphToolkitOpen ? CurrentStep : CurrentChapter?.ChapterMetadata?.LastSelectedStep;
         }
 
         private void PushSelectionToAllViews()

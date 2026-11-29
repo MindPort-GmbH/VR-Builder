@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Unity.GraphToolkit.Editor;
+using UnityEngine;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
@@ -13,9 +14,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChapterPreviewGraph : Graph
     {
         internal const string Extension = "vrbchapterpreview";
+        [SerializeField] private string chapterId;
+
+        internal bool Displays(IChapter chapter) => chapter != null && chapterId == chapter.Id.ToString("N");
 
         internal void Rebuild(IChapter chapter)
         {
+            chapterId = chapter.Id.ToString("N");
             foreach (INode node in GetNodes().ToArray())
             {
                 RemoveNode(node);
