@@ -13,7 +13,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChapterPreview : IGraphToolkitProcessView
     {
         internal const string CacheFolder = "Assets/VRBuilderGraphToolkitCache";
-        private const string PreviewPath = CacheFolder + "/Chapter Preview." + ChapterPreviewGraph.Extension;
         private IChapter sourceChapter;
 
         [InitializeOnLoadMethod]
@@ -72,7 +71,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             try
             {
-                foreach (EditorWindow window in PreviewWindows())
+                EditorWindow[] previousWindows = PreviewWindows().ToArray();
+                foreach (EditorWindow window in previousWindows)
                 {
                     if (sourceChapter == chapter && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && graph.Displays(chapter))
                     {
@@ -81,13 +81,21 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     }
                 }
 
-                bool opened = Open(chapter);
-                if (opened)
+                if (!Open(chapter))
                 {
-                    sourceChapter = chapter;
+                    return false;
                 }
 
-                return opened;
+                sourceChapter = chapter;
+                foreach (EditorWindow window in previousWindows)
+                {
+                    if (window != null && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && !graph.Displays(chapter))
+                    {
+                        window.Close();
+                    }
+                }
+
+                return true;
             }
             catch (Exception exception)
             {
@@ -109,7 +117,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        internal static void Reload(IChapter chapter) => Build(chapter, PreviewPath);
+        internal static void Reload(ChapterPreviewGraph graph, IChapter chapter)
+        {
+            graph.Rebuild(chapter);
+            GraphDatabase.SaveGraph(graph);
+        }
 
         bool IGraphToolkitProcessView.Close()
         {
@@ -140,7 +152,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 AssetDatabase.CreateFolder("Assets", "VRBuilderGraphToolkitCache");
             }
 
-            ChapterPreviewGraph graph = Build(chapter, PreviewPath);
+            string path = $"{CacheFolder}/{chapter.Id:N}.{ChapterPreviewGraph.Extension}";
+            ChapterPreviewGraph graph = Build(chapter, path);
             UnityEngine.Object previewAsset = AssetDatabase.LoadMainAssetAtPath(GraphDatabase.GetGraphAssetPath(graph));
             return previewAsset != null && AssetDatabase.OpenAsset(previewAsset);
         }
@@ -149,8 +162,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             ChapterPreviewGraph graph = GraphDatabase.LoadGraph<ChapterPreviewGraph>(path)
                 ?? GraphDatabase.CreateGraph<ChapterPreviewGraph>(path);
-            graph.Rebuild(chapter);
-            GraphDatabase.SaveGraph(graph);
+            Reload(graph, chapter);
             return graph;
         }
     }
