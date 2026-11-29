@@ -33,6 +33,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             {
                 foreach (Result result in Walk(chapter, new List<IChapter>(), new HashSet<IChapter>()))
                 {
+                    if (result.Step == null) continue;
                     string name = result.Step.Data.Name ?? string.Empty;
                     string[] fields = Text(result.Step).Where(value => !string.IsNullOrEmpty(value)).ToArray();
                     string content = string.Join(" | ", fields);
@@ -45,10 +46,23 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             }
         }
 
+        internal static IEnumerable<IChapter[]> EnumerateChapterRoutes(IProcess process)
+        {
+            if (process == null) yield break;
+            foreach (IChapter chapter in process.Data.Chapters)
+            {
+                foreach (Result location in Walk(chapter, new List<IChapter>(), new HashSet<IChapter>()))
+                {
+                    if (location.Step == null) yield return location.Chapters;
+                }
+            }
+        }
+
         private static IEnumerable<Result> Walk(IChapter chapter, List<IChapter> route, HashSet<IChapter> ancestors)
         {
             if (chapter == null || !ancestors.Add(chapter)) yield break;
             route.Add(chapter);
+            yield return new Result { Chapters = route.ToArray() };
             foreach (IStep step in chapter.Data.Steps)
             {
                 if (step == null) continue;

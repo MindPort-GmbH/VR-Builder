@@ -203,6 +203,14 @@ namespace VRBuilder.Core.Editor
             return strategy is GraphViewEditingStrategy editor && editor.TryNavigateInGraphToolkit(chapter, step);
         }
 
+        internal static void RestoreGraphToolkitChapter(IChapter chapter, IStep step)
+        {
+            if (strategy is GraphViewEditingStrategy editor)
+            {
+                editor.RestoreGraphToolkitChapter(chapter, step);
+            }
+        }
+
         /// <summary>
         /// Notifies selected <see cref="IEditingStrategy"/> when a designer has just modified the process in the editor.
         /// </summary>
@@ -225,6 +233,10 @@ namespace VRBuilder.Core.Editor
         public static void ChangeCurrentStep(IStep step)
         {
             strategy.HandleCurrentStepChanged(step);
+            if (strategy.CurrentChapter != null && ProcessEditorMode.UseGraphToolkit && ProcessEditorMode.GraphToolkit.IsOpen)
+            {
+                ProcessEditorMode.GraphToolkit.RememberSelection(strategy.CurrentChapter, step);
+            }
         }
 
         /// <summary>
