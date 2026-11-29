@@ -14,6 +14,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     {
         internal const string CacheFolder = "Assets/VRBuilderGraphToolkitCache";
         private IChapter sourceChapter;
+        private ChapterViewport viewport;
 
         [InitializeOnLoadMethod]
         private static void Register()
@@ -30,16 +31,18 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return;
             }
 
-            ChapterPreviewGraph graph = FindOpenGraph();
-            if (graph == null)
+            EditorWindow window = PreviewWindows().FirstOrDefault();
+            if (window == null)
             {
                 return;
             }
 
+            var graph = (ChapterPreviewGraph)((IGraphWindow)window).Graph;
             IChapter chapter = ChapterNavigationToolbar.ResolveChapter(GlobalEditorHandler.GetCurrentProcess(), graph.ChapterId);
             if (chapter != null)
             {
                 sourceChapter = chapter;
+                viewport = ChapterViewport.Attach(window, chapter.Id);
                 IStep step = RestoreSelection(chapter);
                 GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, step);
             }
@@ -76,8 +79,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 "Discard the canvas changes or keep editing to apply them before leaving the chapter.",
                 "Discard Canvas Changes", "Keep Editing");
         }
-
-
         bool IGraphToolkitProcessView.Open(IChapter chapter)
         {
             try
@@ -92,12 +93,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     }
                 }
 
+                viewport?.Capture();
                 if (!Open(chapter))
                 {
                     return false;
                 }
 
                 sourceChapter = chapter;
+                EditorWindow opened = PreviewWindows().FirstOrDefault(window => ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter));
+                viewport = opened != null ? ChapterViewport.Attach(opened, chapter.Id) : null;
                 foreach (EditorWindow window in previousWindows)
                 {
                     if (window != null && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && !graph.Displays(chapter))
@@ -136,6 +140,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         bool IGraphToolkitProcessView.Close()
         {
+            viewport?.Capture();
+            viewport = null;
             EditorWindow[] windows = PreviewWindows().ToArray();
             foreach (EditorWindow window in windows)
             {
