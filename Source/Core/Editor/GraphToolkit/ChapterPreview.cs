@@ -67,6 +67,17 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         bool IGraphToolkitProcessView.IsOpen => PreviewWindows().Any();
 
+        bool IGraphToolkitProcessView.ConfirmLeavingChapter(IChapter chapter)
+        {
+            ChapterPreviewGraph graph = PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph)
+                .OfType<ChapterPreviewGraph>().FirstOrDefault(candidate => candidate.Displays(chapter));
+            return graph == null || !graph.HasUnappliedChanges(chapter) || EditorUtility.DisplayDialog(
+                "Unapplied Canvas Changes",
+                "Discard the canvas changes or keep editing to apply them before leaving the chapter.",
+                "Discard Canvas Changes", "Keep Editing");
+        }
+
+
         bool IGraphToolkitProcessView.Open(IChapter chapter)
         {
             try

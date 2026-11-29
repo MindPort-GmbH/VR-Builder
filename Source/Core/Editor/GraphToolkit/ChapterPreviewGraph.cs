@@ -40,6 +40,51 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             return GetNodes().OfType<ChapterStepNode>().FirstOrDefault(node => node.StepId == key);
         }
 
+        internal bool HasUnappliedChanges(IChapter chapter)
+        {
+            if (!TryBindOriginalNodes(chapter, out ChapterStartNode entry, out Dictionary<IStep, ChapterStepNode> steps, out _) ||
+                NodeCount != steps.Count + 1 || entry.Position != entry.SourcePosition)
+            {
+                return true;
+            }
+
+            Dictionary<Hash128, Guid> inputs = steps.ToDictionary(pair => pair.Value.GetInputPort(0).ID, pair => pair.Key.Id);
+            HashSet<Guid> stepIds = inputs.Values.ToHashSet();
+            if (TargetChanged(entry.GetOutputPort(0), entry.SourceTargetId))
+            {
+                return true;
+            }
+
+            foreach (KeyValuePair<IStep, ChapterStepNode> pair in steps)
+            {
+                ChapterStepNode node = pair.Value;
+                IList<ITransition> transitions = pair.Key.Data.Transitions.Data.Transitions;
+                if (node.Position != node.SourcePosition || (node.DraftName ?? string.Empty) != (node.SourceName ?? string.Empty) ||
+                    !node.MatchesTransitions(transitions) || node.OutputPortCount != transitions.Count)
+                {
+                    return true;
+                }
+
+                for (int index = 0; index < node.OutputPortCount; index++)
+                {
+                    if (TargetChanged(node.GetOutputPort(index), node.GetSourceTarget(index)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+
+            bool TargetChanged(IPort output, Guid sourceTarget)
+            {
+                IPort input = output.FirstConnectedPort;
+                // Cross-chapter and unresolved targets have no wire in the chapter view.
+                return input == null ? stepIds.Contains(sourceTarget) :
+                    !inputs.TryGetValue(input.ID, out Guid target) || target != sourceTarget;
+            }
+        }
+
         internal bool TryBindOriginalNodes(IChapter chapter, out ChapterStartNode entry, out Dictionary<IStep, ChapterStepNode> steps, out string message)
         {
             steps = new Dictionary<IStep, ChapterStepNode>();

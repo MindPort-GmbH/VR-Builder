@@ -155,6 +155,11 @@ namespace VRBuilder.Core.Editor
             }
             else if (ProcessEditorMode.GraphToolkit.IsOpen)
             {
+                if (!ProcessEditorMode.GraphToolkit.ConfirmLeavingChapter(CurrentChapter))
+                {
+                    return false;
+                }
+
                 chapterToRestore = CurrentChapter;
                 stepToRestore = CurrentStep;
                 OpenGraphView();
@@ -197,7 +202,18 @@ namespace VRBuilder.Core.Editor
 
         internal bool TryNavigateInGraphToolkit(IChapter chapter, IStep step)
         {
-            if (!ProcessEditorMode.UseGraphToolkit || !TryOpenGraphToolkit(chapter))
+            if (!ProcessEditorMode.UseGraphToolkit)
+            {
+                return false;
+            }
+
+            if (!CanNavigateToChapter(chapter))
+            {
+                // The search result was handled by GTK. Keep the current editor after cancellation.
+                return true;
+            }
+
+            if (!TryOpenGraphToolkit(chapter))
             {
                 return false;
             }
@@ -206,6 +222,11 @@ namespace VRBuilder.Core.Editor
             HandleCurrentStepChanged(step);
             ProcessEditorMode.GraphToolkit.RememberSelection(chapter, step);
             return true;
+        }
+
+        private bool CanNavigateToChapter(IChapter chapter)
+        {
+            return CurrentChapter == chapter || !IsGraphToolkitOpen || ProcessEditorMode.GraphToolkit.ConfirmLeavingChapter(CurrentChapter);
         }
 
         internal void RestoreGraphToolkitChapter(IChapter chapter, IStep step)
@@ -241,7 +262,8 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null && CurrentProcess.Data.Name != processName)
             {
-                if (!ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess))
+                if (!ProcessAssetManager.IsAutosaveSuppressed(CurrentProcess) &&
+                    (!CanNavigateToChapter(null) || !ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess)))
                 {
                     return;
                 }
@@ -396,7 +418,10 @@ namespace VRBuilder.Core.Editor
         {
             if (IsGraphToolkitOpen)
             {
-                TryOpenGraphToolkit(chapter);
+                if (CanNavigateToChapter(chapter))
+                {
+                    TryOpenGraphToolkit(chapter);
+                }
             }
             else if (processWindow != null)
             {
