@@ -56,6 +56,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     [Serializable]
     internal sealed class ChapterStepNode : ChapterLayoutNode
     {
+        private const string NameOption = "step-name";
         [SerializeField] private string stepId;
         [SerializeField] private string stepName;
         [SerializeField] private string description;
@@ -80,6 +81,22 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal string StepId => stepId;
 
+        internal string SourceName => stepName;
+
+        internal string DraftName =>
+            GetNodeOptionByName(NameOption)?.TryGetValue(out string name) == true ? name : stepName;
+
+        internal void RebaseSourceName(string name)
+        {
+            if (DraftName == stepName)
+            {
+                GetNodeOptionByName(NameOption)?.TrySetValue(name ?? string.Empty);
+            }
+
+            stepName = name;
+            Title = DraftName;
+        }
+
         internal bool MatchesTransitions(IList<ITransition> transitions)
         {
             return sourceTargetIds.Length == transitions.Count &&
@@ -95,12 +112,19 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         public override void OnEnable()
         {
-            Title = stepName;
+            Title = DraftName;
             Tooltip = description;
+        }
+
+        protected override void OnDefineOptions(IOptionDefinitionContext context)
+        {
+            context.AddOption<string>(NameOption).WithDisplayName("Step name")
+                .WithDefaultValue(stepName ?? string.Empty).Delayed().ShowInInspectorOnly().Build();
         }
 
         protected override void OnDefinePorts(IPortDefinitionContext context)
         {
+            Title = DraftName;
             context.AddInputPort("In").WithCapacity(PortCapacity.Multi).Build();
 
             for (int index = 0; index < transitionNames.Length; index++)

@@ -201,7 +201,15 @@ namespace VRBuilder.Core.Editor
 
             CloseGraphViewForSwitch();
             HandleCurrentStepChanged(step);
+            ProcessEditorMode.GraphToolkit.RememberSelection(chapter, step);
             return true;
+        }
+
+        internal void RestoreGraphToolkitChapter(IChapter chapter, IStep step)
+        {
+            CurrentStep = step;
+            HandleCurrentChapterChanged(chapter);
+            stepWindow?.SetStep(step);
         }
 
         internal void RestoreSession(GraphViewEditingStrategy previous)
@@ -245,6 +253,11 @@ namespace VRBuilder.Core.Editor
         protected virtual void LoadProcess(IProcess newProcess)
         {
             bool refreshGraphToolkit = IsGraphToolkitOpen;
+            if (refreshGraphToolkit && CurrentProcess != newProcess)
+            {
+                UndoRedo.RevertableChangesHandler.FlushStack();
+            }
+
             CurrentProcess = newProcess;
             CurrentChapter = null;
             CurrentStep = null;

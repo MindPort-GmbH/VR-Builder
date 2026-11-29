@@ -20,8 +20,53 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         [InitializeOnLoadMethod]
         private static void Register()
         {
-            ProcessEditorMode.GraphToolkit = new ChapterPreview();
+            ChapterPreview editor = new ChapterPreview();
+            ProcessEditorMode.GraphToolkit = editor;
+            EditorApplication.delayCall += editor.RestoreOpenChapter;
         }
+
+        private void RestoreOpenChapter()
+        {
+            if (!ProcessEditorMode.UseGraphToolkit)
+            {
+                return;
+            }
+
+            ChapterPreviewGraph graph = PreviewWindows().OfType<IGraphWindow>()
+                .Select(window => window.Graph).OfType<ChapterPreviewGraph>().FirstOrDefault();
+            if (graph == null)
+            {
+                return;
+            }
+
+            IChapter chapter = ChapterNavigationToolbar.ResolveChapter(GlobalEditorHandler.GetCurrentProcess(), graph.ChapterId);
+            if (chapter != null)
+            {
+                sourceChapter = chapter;
+                IStep step = RestoreSelection(chapter);
+                GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, step);
+            }
+        }
+
+        void IGraphToolkitProcessView.RememberSelection(IChapter chapter, IStep step)
+        {
+            SessionState.SetString(SelectionKey(chapter), step?.Id.ToString("N") ?? string.Empty);
+        }
+
+        private static IStep RestoreSelection(IChapter chapter)
+        {
+            string stored = SessionState.GetString(SelectionKey(chapter), "-");
+            if (stored == "-")
+            {
+                return chapter.ChapterMetadata.LastSelectedStep;
+            }
+
+            return Guid.TryParseExact(stored, "N", out Guid id)
+                ? chapter.Data.Steps.FirstOrDefault(step => step.Id == id)
+                : null;
+        }
+
+        private static string SelectionKey(IChapter chapter) => "VRBuilder.GraphToolkit.SelectedStep." + chapter.Id.ToString("N");
 
         bool IGraphToolkitProcessView.IsOpen => PreviewWindows().Any();
 
