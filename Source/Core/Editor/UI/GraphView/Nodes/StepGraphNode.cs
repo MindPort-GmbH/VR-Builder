@@ -2,6 +2,7 @@ using System.Linq;
 using UnityEditor.Experimental.GraphView;
 using UnityEngine;
 using UnityEngine.UIElements;
+using VRBuilder.Core.Editor.Settings;
 using VRBuilder.Core.Editor.UndoRedo;
 using VRBuilder.Core.Entities.Factories;
 
@@ -13,6 +14,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
     public class StepGraphNode : ProcessGraphNode
     {
         protected IStep step;
+        private readonly BuilderProjectSettings projectSettings;
         private readonly Label descriptionLabel;
         private UnityEditor.Experimental.GraphView.GraphView ownerGraph;
         private TextField descriptionEditor;
@@ -34,6 +36,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
         {
             title = step.Data.Name;
             this.step = step;
+            projectSettings = BuilderProjectSettings.Load();
 
             descriptionLabel = new Label();
             descriptionLabel.enableRichText = false;
@@ -53,12 +56,14 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
             }, TrickleDown.TrickleDown);
             RegisterCallback<AttachToPanelEvent>(_ =>
             {
+                projectSettings.NodeDescriptionVisibilityChanged += RefreshDescription;
                 ownerGraph = GetFirstAncestorOfType<UnityEditor.Experimental.GraphView.GraphView>();
                 if (ownerGraph != null) ownerGraph.viewTransformChanged += OnGraphTransformChanged;
                 RefreshDescription();
             });
             RegisterCallback<DetachFromPanelEvent>(_ =>
             {
+                projectSettings.NodeDescriptionVisibilityChanged -= RefreshDescription;
                 if (ownerGraph != null) ownerGraph.viewTransformChanged -= OnGraphTransformChanged;
                 ownerGraph = null;
             });
@@ -97,13 +102,21 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
 
         private void RefreshDescription()
         {
+            bool showDescription = projectSettings.ShowNodeDescriptions;
+            if (descriptionEditor != null)
+            {
+                descriptionEditor.style.display = showDescription ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+
             descriptionLabel.tooltip = step.Data.Description;
-            descriptionLabel.style.display = descriptionEditor != null ||
-                string.IsNullOrWhiteSpace(step.Data.Description) ||
-                (ownerGraph != null && ownerGraph.contentViewContainer.resolvedStyle.scale.value.x < descriptionZoomThreshold)
-                ? DisplayStyle.None
-                : DisplayStyle.Flex;
-            UpdateDescriptionPreview();
+            bool showPreview = showDescription && descriptionEditor == null &&
+                !string.IsNullOrWhiteSpace(step.Data.Description) &&
+                !(ownerGraph != null && ownerGraph.contentViewContainer.resolvedStyle.scale.value.x < descriptionZoomThreshold);
+            descriptionLabel.style.display = showPreview ? DisplayStyle.Flex : DisplayStyle.None;
+            if (showPreview)
+            {
+                UpdateDescriptionPreview();
+            }
         }
 
         private void OnGraphTransformChanged(UnityEditor.Experimental.GraphView.GraphView graph)
