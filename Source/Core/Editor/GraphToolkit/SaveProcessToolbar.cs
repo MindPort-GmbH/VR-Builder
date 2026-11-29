@@ -26,6 +26,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         private void SaveProcess()
         {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                EditorUtility.DisplayDialog(DialogTitle, "Exit Play Mode before saving the process.", "OK");
+                return;
+            }
+
             ChapterPreviewGraph graph = (containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph;
             IProcess process = GlobalEditorHandler.GetCurrentProcess();
             if (graph?.GetActiveChapter() == null || process == null)

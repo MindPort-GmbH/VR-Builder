@@ -26,6 +26,20 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             return ProcessEditorMode.UseGraphToolkit && Displays(chapter) ? chapter : null;
         }
 
+        internal ChapterStepNode AddStepNode(IStep step)
+        {
+            ChapterStepNode node = new ChapterStepNode(step);
+            AddNode(node);
+            node.SetSourcePosition(step.StepMetadata.Position);
+            return node;
+        }
+
+        internal ChapterStepNode FindStepNode(Guid id)
+        {
+            string key = id.ToString("N");
+            return GetNodes().OfType<ChapterStepNode>().FirstOrDefault(node => node.StepId == key);
+        }
+
         internal bool TryBindOriginalNodes(IChapter chapter, out ChapterStartNode entry, out Dictionary<IStep, ChapterStepNode> steps, out string message)
         {
             steps = new Dictionary<IStep, ChapterStepNode>();
@@ -84,10 +98,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             Dictionary<IStep, ChapterStepNode> nodes = new Dictionary<IStep, ChapterStepNode>();
             foreach (IStep step in chapter.Data.Steps)
             {
-                ChapterStepNode node = new ChapterStepNode(step);
-                AddNode(node);
-                node.SetSourcePosition(step.StepMetadata.Position);
-                nodes.Add(step, node);
+                nodes.Add(step, AddStepNode(step));
             }
 
             if (chapter.Data.FirstStep != null && nodes.TryGetValue(chapter.Data.FirstStep, out ChapterStepNode firstNode))
