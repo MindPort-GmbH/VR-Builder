@@ -36,6 +36,14 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            menu.AddItem(new GUIContent("Reload Chapter from Process"), false, () =>
+            {
+                if (graph.GetActiveChapter() == current)
+                {
+                    ChapterPreview.Reload(current);
+                }
+            });
+            menu.AddSeparator(string.Empty);
             int index = 0;
             foreach (IChapter[] route in ProcessStepSearch.EnumerateChapterRoutes(process))
             {

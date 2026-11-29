@@ -98,11 +98,20 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        void IGraphToolkitProcessView.Refresh(IChapter chapter)
+        void IGraphToolkitProcessView.RefreshStep(IChapter chapter, IStep step)
         {
-            Build(chapter, PreviewPath);
-            sourceChapter = chapter;
+            foreach (EditorWindow window in PreviewWindows())
+            {
+                var graph = (ChapterPreviewGraph)((IGraphWindow)window).Graph;
+                if (graph.Displays(chapter) && step != null)
+                {
+                    graph.FindStepNode(step.Id)?.RefreshPresentation(step);
+                    window.Repaint();
+                }
+            }
         }
+
+        internal static void Reload(IChapter chapter) => Build(chapter, PreviewPath);
 
         bool IGraphToolkitProcessView.Close()
         {
