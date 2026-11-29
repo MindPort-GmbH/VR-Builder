@@ -472,35 +472,24 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
 
                 IDictionary<string, byte[]> assetData = SerializeLegacyAssets(process);
-                List<string> filesToDelete = new List<string>();
-                string processDirectory = ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name);
-
-                if (Directory.Exists(processDirectory))
+                string directory = Path.GetFullPath(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name));
+                string extension = EditorConfigurator.Instance.Serializer.FileFormat;
+                var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+                foreach (KeyValuePair<string, byte[]> asset in assetData)
                 {
-                    filesToDelete.AddRange(Directory.GetFiles(processDirectory, $"*.{EditorConfigurator.Instance.Serializer.FileFormat}"));
-                }
-
-                foreach (string fileName in assetData.Keys)
-                {
-                    string fullFileName = $"{fileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
-                    filesToDelete.Remove(filesToDelete.FirstOrDefault(file => file.EndsWith(fullFileName)));
-                    string path = $"{processDirectory}/{fullFileName}";
-
-                    WriteFileIfChanged(assetData[fileName], path, throwOnError);
+                    files.Add(Path.Combine(directory, $"{asset.Key}.{extension}"), asset.Value);
                 }
 
                 if (EditorConfigurator.Instance.ProcessAssetStrategy.CreateManifest)
                 {
-                    byte[] manifestData = CreateSerializedManifest(assetData);
-                    string fullManifestName = $"{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
-                    string manifestPath = $"{processDirectory}/{fullManifestName}";
-
-                    WriteFileIfChanged(manifestData, manifestPath, throwOnError);
-
-                    filesToDelete.Remove(filesToDelete.FirstOrDefault(file => file.EndsWith($"{fullManifestName}")));
+                    string manifestPath = Path.Combine(directory, $"{BaseRuntimeConfiguration.ManifestFileName}.{extension}");
+                    files.Add(manifestPath, CreateSerializedManifest(assetData));
                 }
 
-                DeleteFiles(filesToDelete);
+                string[] obsolete = Directory.Exists(directory)
+                    ? Directory.GetFiles(directory, $"*.{extension}").Where(path => !files.ContainsKey(path)).ToArray()
+                    : Array.Empty<string>();
+                ProcessFileTransaction.Write(files, obsolete, path => AssetDatabase.MakeEditable(path.Replace('\\', '/')));
                 if (legacySaveBaselines.TryGetValue(process, out _))
                 {
                     legacySaveBaselines.Remove(process);
@@ -667,15 +656,6 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        private static void DeleteFiles(IEnumerable<string> filesToDelete)
-        {
-            foreach (string file in filesToDelete)
-            {
-                UnityEngine.Debug.Log($"File deleted: {file}");
-                File.Delete(file);
-            }
-        }
-
         private static byte[] CreateSerializedManifest(IDictionary<string, byte[]> assetData)
         {
             IProcessAssetManifest manifest = new ProcessAssetManifest()
@@ -687,62 +667,6 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
             byte[] manifestData = EditorConfigurator.Instance.Serializer.ManifestToByteArray(manifest);
             return manifestData;
-        }
-
-        private static void WriteFileIfChanged(byte[] data, string path, bool throwOnError)
-        {
-            byte[] storedData = Array.Empty<byte>();
-
-            if (File.Exists(path))
-            {
-                storedData = File.ReadAllBytes(path);
-            }
-
-            if (Enumerable.SequenceEqual(storedData, data) == false)
-            {
-                if (AssetDatabase.MakeEditable(path))
-                {
-                    WriteProcessFile(path, data, throwOnError);
-                    UnityEngine.Debug.Log($"File saved: \"{path}\"");
-                }
-                else
-                {
-                    string message = $"Could not make '{path}' editable.";
-                    if (throwOnError)
-                    {
-                        throw new IOException(message);
-                    }
-
-                    UnityEngine.Debug.LogError(message);
-                }
-            }
-        }
-
-        private static void WriteProcessFile(string path, byte[] processData, bool throwOnError)
-        {
-            FileStream stream = null;
-            try
-            {
-                if (File.Exists(path))
-                    File.SetAttributes(path, FileAttributes.Normal);
-
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                stream = File.Create(path);
-                stream.Write(processData, 0, processData.Length);
-                stream.Close();
-            }
-            catch (Exception ex) when (!throwOnError)
-            {
-                UnityEngine.Debug.LogError(ex);
-            }
-            finally
-            {
-                if (stream != null)
-                {
-                    stream.Close();
-                    stream.Dispose();
-                }
-            }
         }
 
         /// <summary>
