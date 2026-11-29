@@ -8,7 +8,7 @@ using VRBuilder.Core.Editor.UndoRedo;
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
     /// <summary>
-    /// Applies the chapter entry and connections of existing standard Steps without changing transition order or conditions.
+    /// Applies the chapter entry and connections of supported Steps while preserving transition order and conditions.
     /// </summary>
     internal static class ChapterConnectionEditing
     {

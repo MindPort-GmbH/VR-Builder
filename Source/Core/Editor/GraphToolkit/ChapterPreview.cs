@@ -13,7 +13,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChapterPreview : IGraphToolkitProcessView
     {
         internal const string CacheFolder = "Assets/VRBuilderGraphToolkitCache";
-        private const string MenuPath = "Tools/VR Builder/Preview in Graph Toolkit (experimental)";
         private const string PreviewPath = CacheFolder + "/Chapter Preview." + ChapterPreviewGraph.Extension;
         private IChapter sourceChapter;
 
@@ -134,24 +133,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             return PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph).OfType<ChapterPreviewGraph>().FirstOrDefault();
         }
 
-        [MenuItem(MenuPath, false, 16)]
-        private static void OpenActiveChapter()
-        {
-            IProcess process = GlobalEditorHandler.GetCurrentProcess();
-            IChapter chapter = GlobalEditorHandler.GetCurrentChapter() ?? process?.Data.FirstChapter;
-            if (chapter != null && !Open(chapter))
-            {
-                UnityEngine.Debug.LogError("VR Builder could not open the Graph Toolkit chapter preview.");
-            }
-        }
-
-        [MenuItem(MenuPath, true)]
-        private static bool HasChapter()
-        {
-            return GlobalEditorHandler.GetCurrentProcess()?.Data.FirstChapter != null;
-        }
-
-        internal static bool Open(IChapter chapter)
+        private static bool Open(IChapter chapter)
         {
             if (!AssetDatabase.IsValidFolder(CacheFolder))
             {
