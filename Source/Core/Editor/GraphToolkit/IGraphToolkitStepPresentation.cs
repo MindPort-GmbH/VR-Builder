@@ -12,6 +12,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         /// <summary>A label that identifies this kind of Step on the graph.</summary>
         string Label { get; }
 
+        /// <summary>Whether the standard entity factory can create this type from the Graph Toolkit Steps menu.</summary>
+        bool AllowsCreation { get; }
+
         /// <summary>Whether the targets of existing transitions can be changed in Graph Toolkit.</summary>
         bool AllowsConnectionEditing { get; }
 
