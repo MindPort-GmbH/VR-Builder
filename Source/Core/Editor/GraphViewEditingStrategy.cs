@@ -57,6 +57,8 @@ namespace VRBuilder.Core.Editor
             {
                 graphView.SelectStep(previousStep);
             }
+
+            ProcessFileChangePrompt.CheckOnOpen();
         }
 
         /// <inheritdoc/>
@@ -93,7 +95,7 @@ namespace VRBuilder.Core.Editor
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess);
                 ProcessAssetManager.InvalidateEditingCheckout(CurrentProcess);
                 ProcessAssetManager.StopEditing(CurrentProcess);
             }
@@ -112,7 +114,7 @@ namespace VRBuilder.Core.Editor
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess);
             }
 
             stepWindow = null;
@@ -189,6 +191,7 @@ namespace VRBuilder.Core.Editor
                 stepWindow?.SetStep(CurrentStep);
             }
 
+            ProcessFileChangePrompt.CheckOnOpen();
             return true;
         }
 
@@ -238,7 +241,11 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null && CurrentProcess.Data.Name != processName)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                if (!ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess))
+                {
+                    return;
+                }
+
                 ProcessAssetManager.StopEditing(CurrentProcess);
             }
 
@@ -248,6 +255,18 @@ namespace VRBuilder.Core.Editor
             {
                 LoadProcess(process);
             }
+        }
+
+        internal void ReloadProcessFromDisk(IProcess process)
+        {
+            if (!ReferenceEquals(process, CurrentProcess))
+            {
+                return;
+            }
+
+            string processName = ProcessAssetManager.InvalidateEditingCheckout(process);
+            EditorPrefs.SetString(GlobalEditorHandler.LastEditedProcessNameKey, processName);
+            LoadProcess(ProcessAssetManager.LoadForEditing(processName));
         }
 
         protected virtual void LoadProcess(IProcess newProcess)
@@ -354,7 +373,7 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess);
             }
         }
 

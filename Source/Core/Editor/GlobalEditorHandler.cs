@@ -217,6 +217,14 @@ namespace VRBuilder.Core.Editor
             strategy.HandleCurrentProcessChanged(processName);
         }
 
+        internal static void ReloadCurrentProcessFromDisk(IProcess process)
+        {
+            if (strategy is GraphViewEditingStrategy graph)
+            {
+                graph.ReloadProcessFromDisk(process);
+            }
+        }
+
         public static void SetCurrentChapter(IChapter chapter)
         {
             strategy.HandleCurrentChapterChanged(chapter);

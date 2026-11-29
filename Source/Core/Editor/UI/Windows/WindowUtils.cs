@@ -9,6 +9,11 @@ namespace VRBuilder.Core.Editor.UI.Windows
     {
         internal static bool CloseProcessEditorWindow()
         {
+            if (ProcessEditorMode.UseGraphToolkit && ProcessEditorMode.GraphToolkit.IsOpen)
+            {
+                GlobalEditorHandler.ProjectIsGoingToSave();
+            }
+
             bool closed = ProcessEditorMode.GraphToolkit?.Close() == true;
             foreach (ProcessEditorWindow window in Resources.FindObjectsOfTypeAll<ProcessEditorWindow>())
             {
@@ -17,6 +22,12 @@ namespace VRBuilder.Core.Editor.UI.Windows
             }
 
             return closed;
+        }
+
+        internal static bool IsAnyProcessEditorOpen()
+        {
+            return ProcessEditorMode.GraphToolkit?.IsOpen == true ||
+                Resources.FindObjectsOfTypeAll<ProcessEditorWindow>().Length > 0;
         }
 
         /// <summary>

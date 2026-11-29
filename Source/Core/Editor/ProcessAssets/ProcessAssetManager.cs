@@ -274,16 +274,19 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public static void Save(IProcess process) => SaveForEditor(process, overwrite: false);
 
-        internal static bool TrySave(IProcess process)
+        internal static bool IsAutosaveSuppressed(IProcess process) =>
+            suppressedAutosave != null && ReferenceEquals(process, suppressedAutosave);
+
+        internal static bool TrySave(IProcess process, bool overwriteExternalChanges = false)
         {
-            if (ReferenceEquals(process, suppressedAutosave) && suppressedAutosave != null)
+            if (IsAutosaveSuppressed(process))
             {
                 return false;
             }
 
             try
             {
-                SaveForEditor(process, overwrite: false, throwOnError: true);
+                SaveForEditor(process, overwrite: overwriteExternalChanges, throwOnError: true);
                 return true;
             }
             catch (Exception exception)
