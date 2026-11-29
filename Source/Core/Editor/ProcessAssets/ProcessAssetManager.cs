@@ -98,11 +98,17 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public static void Save(IProcess process)
         {
+            TrySave(process);
+        }
+
+        internal static bool TrySave(IProcess process)
+        {
             if (watcher != null)
             {
                 watcher.EnableRaisingEvents = false;
             }
 
+            bool saved = false;
             try
             {
                 IDictionary<string, byte[]> assetData = EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
@@ -135,6 +141,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
 
                 DeleteFiles(filesToDelete);
+                saved = true;
             }
             catch (Exception ex)
             {
@@ -144,10 +151,23 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (watcher != null)
                 {
-                    savedFileHashes = GetFileHashes(watcher.Path);
-                    watcher.EnableRaisingEvents = true;
+                    try
+                    {
+                        savedFileHashes = GetFileHashes(watcher.Path);
+                    }
+                    catch (IOException exception)
+                    {
+                        UnityEngine.Debug.LogException(exception);
+                        saved = false;
+                    }
+                    finally
+                    {
+                        watcher.EnableRaisingEvents = true;
+                    }
                 }
             }
+
+            return saved;
         }
 
         private static void DeleteFiles(IEnumerable<string> filesToDelete)
