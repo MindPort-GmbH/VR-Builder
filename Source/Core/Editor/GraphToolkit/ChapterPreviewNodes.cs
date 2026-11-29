@@ -60,6 +60,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         [SerializeField] private string stepId;
         [SerializeField] private string stepName;
         [SerializeField] private string description;
+        [SerializeField] private string stepLabel;
         [SerializeField] private string[] transitionNames = Array.Empty<string>();
         [SerializeField] private string[] transitionIds = Array.Empty<string>();
         [SerializeField] private string[] sourceTargetIds = Array.Empty<string>();
@@ -74,7 +75,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             stepName = step.Data.Name;
             description = step.Data.Description;
             var transitions = step.Data.Transitions.Data.Transitions;
-            transitionNames = transitions.Select(transition => transition.Data.Name).ToArray();
+            IGraphToolkitStepPresentation presentation = StepPresentations.For(step);
+            stepLabel = StepPresentations.LabelFor(step, presentation);
+            transitionNames = GetTransitionNames(transitions, presentation);
             transitionIds = transitions.Select(transition => transition.Id.ToString("N")).ToArray();
             sourceTargetIds = transitions.Select(transition => transition.Data.TargetStepReference.Id.ToString("N")).ToArray();
         }
@@ -105,6 +108,32 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal Guid GetSourceTarget(int index) => Guid.ParseExact(sourceTargetIds[index], "N");
 
+        internal void RefreshPresentation(IStep step)
+        {
+            RebaseSourceName(step.Data.Name);
+            description = step.Data.Description;
+            Tooltip = description;
+            IGraphToolkitStepPresentation presentation = StepPresentations.For(step);
+            stepLabel = StepPresentations.LabelFor(step, presentation);
+            Subtitle = stepLabel;
+
+            IList<ITransition> transitions = step.Data.Transitions.Data.Transitions;
+            if (MatchesTransitions(transitions))
+            {
+                string[] names = GetTransitionNames(transitions, presentation);
+                if (!transitionNames.SequenceEqual(names))
+                {
+                    transitionNames = names;
+                    DefineNode();
+                }
+            }
+        }
+
+        private static string[] GetTransitionNames(IEnumerable<ITransition> transitions, IGraphToolkitStepPresentation presentation)
+        {
+            return transitions.Select(transition => presentation?.GetTransitionLabel(transition) ?? transition.Data.Name).ToArray();
+        }
+
         internal void SetSourceTarget(int index, Guid targetId)
         {
             sourceTargetIds[index] = targetId.ToString("N");
@@ -114,6 +143,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             Title = DraftName;
             Tooltip = description;
+            Subtitle = stepLabel;
         }
 
         protected override void OnDefineOptions(IOptionDefinitionContext context)

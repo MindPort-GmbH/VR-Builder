@@ -16,7 +16,7 @@ namespace VRBuilder.Core.Editor
     {
         bool IsOpen { get; }
         bool Open(IChapter chapter);
-        void Refresh(IChapter chapter);
+        void RefreshStep(IChapter chapter, IStep step);
         void RememberSelection(IChapter chapter, IStep step);
         bool Close();
     }

@@ -144,10 +144,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return false;
             }
 
-            string stepType = connection.Source?.StepMetadata.StepType;
-            if (!string.IsNullOrEmpty(stepType) && stepType != "default")
+            if (connection.Source != null && !StepPresentations.CanEditConnections(connection.Source))
             {
-                message = "Only standard Step connections and the chapter entry can be applied here. Use the classic Process Editor for special Steps.";
+                message = "This Step type's connections can be changed in the classic Process Editor.";
                 return false;
             }
 

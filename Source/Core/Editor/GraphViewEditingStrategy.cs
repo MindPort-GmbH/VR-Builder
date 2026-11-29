@@ -283,7 +283,7 @@ namespace VRBuilder.Core.Editor
             }
             else if (chapter != null && IsGraphToolkitOpen)
             {
-                ProcessEditorMode.GraphToolkit.Refresh(chapter);
+                ProcessEditorMode.GraphToolkit.RefreshStep(chapter, step);
             }
         }
 
