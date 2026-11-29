@@ -32,8 +32,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return;
             }
 
-            ChapterPreviewGraph graph = PreviewWindows().OfType<IGraphWindow>()
-                .Select(window => window.Graph).OfType<ChapterPreviewGraph>().FirstOrDefault();
+            ChapterPreviewGraph graph = FindOpenGraph();
             if (graph == null)
             {
                 return;
@@ -128,6 +127,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             return Resources.FindObjectsOfTypeAll<EditorWindow>()
                 .Where(window => window is IGraphWindow graphWindow && graphWindow.Graph is ChapterPreviewGraph);
+        }
+
+        internal static ChapterPreviewGraph FindOpenGraph()
+        {
+            return PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph).OfType<ChapterPreviewGraph>().FirstOrDefault();
         }
 
         [MenuItem(MenuPath, false, 16)]
