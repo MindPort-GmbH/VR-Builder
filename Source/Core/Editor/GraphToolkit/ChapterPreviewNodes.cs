@@ -78,8 +78,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             IGraphToolkitStepPresentation presentation = StepPresentations.For(step);
             stepLabel = StepPresentations.LabelFor(step, presentation);
             transitionNames = GetTransitionNames(transitions, presentation);
-            transitionIds = transitions.Select(transition => transition.Id.ToString("N")).ToArray();
-            sourceTargetIds = transitions.Select(transition => transition.Data.TargetStepReference.Id.ToString("N")).ToArray();
+            transitionIds = GetTransitionIds(transitions);
+            sourceTargetIds = GetTargetIds(transitions);
         }
 
         internal string StepId => stepId;
@@ -119,21 +119,62 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             Subtitle = stepLabel;
 
             IList<ITransition> transitions = step.Data.Transitions.Data.Transitions;
-            if (MatchesTransitions(transitions))
+            string[] names = GetTransitionNames(transitions, presentation);
+            string[] ids = GetTransitionIds(transitions);
+            string[] targets = GetTargetIds(transitions);
+            if (transitionIds.SequenceEqual(ids) && sourceTargetIds.SequenceEqual(targets))
             {
-                string[] names = GetTransitionNames(transitions, presentation);
                 if (!transitionNames.SequenceEqual(names))
                 {
                     transitionNames = names;
                     DefineNode();
                 }
+                return;
             }
+
+            ChapterPreviewGraph graph = (ChapterPreviewGraph)Graph;
+            Dictionary<string, IPort> drafts = new Dictionary<string, IPort>();
+            for (int index = 0; index < transitionIds.Length; index++)
+            {
+                IPort output = GetOutputPort(index);
+                IPort connected = output.FirstConnectedPort;
+                if (connected?.ID != FindInput(sourceTargetIds[index])?.ID)
+                {
+                    drafts.Add(transitionIds[index], connected);
+                }
+                if (connected != null)
+                {
+                    graph.Disconnect(output, connected);
+                }
+            }
+
+            transitionIds = ids;
+            sourceTargetIds = targets;
+            transitionNames = names;
+            DefineNode();
+
+            for (int index = 0; index < ids.Length; index++)
+            {
+                IPort input = drafts.TryGetValue(ids[index], out IPort draft) ? draft : FindInput(targets[index]);
+                if (input != null)
+                {
+                    graph.Connect(GetOutputPort(index), input);
+                }
+            }
+
+            IPort FindInput(string target) => graph.FindStepNode(Guid.ParseExact(target, "N"))?.GetInputPort(0);
         }
 
         private static string[] GetTransitionNames(IEnumerable<ITransition> transitions, IGraphToolkitStepPresentation presentation)
         {
             return transitions.Select(transition => presentation?.GetTransitionLabel(transition) ?? transition.Data.Name).ToArray();
         }
+
+        private static string[] GetTransitionIds(IEnumerable<ITransition> transitions) =>
+            transitions.Select(transition => transition.Id.ToString("N")).ToArray();
+
+        private static string[] GetTargetIds(IEnumerable<ITransition> transitions) =>
+            transitions.Select(transition => transition.Data.TargetStepReference.Id.ToString("N")).ToArray();
 
         internal void SetSourceTarget(int index, Guid targetId)
         {
