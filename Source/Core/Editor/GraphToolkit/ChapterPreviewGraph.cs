@@ -55,12 +55,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return true;
             }
 
-            foreach (KeyValuePair<IStep, ChapterStepNode> pair in steps)
+            foreach (ChapterStepNode node in steps.Values)
             {
-                ChapterStepNode node = pair.Value;
-                IList<ITransition> transitions = pair.Key.Data.Transitions.Data.Transitions;
                 if (node.Position != node.SourcePosition || (node.DraftName ?? string.Empty) != (node.SourceName ?? string.Empty) ||
-                    !node.MatchesTransitions(transitions) || node.OutputPortCount != transitions.Count)
+                    node.OutputPortCount != node.SourceTransitionCount)
                 {
                     return true;
                 }

@@ -85,6 +85,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal string StepId => stepId;
 
         internal string SourceName => stepName;
+        internal int SourceTransitionCount => sourceTargetIds.Length;
 
         internal string DraftName =>
             GetNodeOptionByName(NameOption)?.TryGetValue(out string name) == true ? name : stepName;
