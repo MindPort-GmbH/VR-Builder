@@ -18,6 +18,54 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal bool Displays(IChapter chapter) => chapter != null && chapterId == chapter.Id.ToString("N");
 
+        internal IChapter GetActiveChapter()
+        {
+            IChapter chapter = GlobalEditorHandler.GetCurrentChapter();
+            return ProcessEditorMode.UseGraphToolkit && Displays(chapter) ? chapter : null;
+        }
+
+        internal bool TryBindOriginalNodes(IChapter chapter, out ChapterStartNode entry, out Dictionary<IStep, ChapterStepNode> steps, out string message)
+        {
+            steps = new Dictionary<IStep, ChapterStepNode>();
+            ChapterStartNode[] entries = GetNodes().OfType<ChapterStartNode>().ToArray();
+            entry = entries.Length == 1 ? entries[0] : null;
+            if (!Displays(chapter) || entry == null)
+            {
+                message = "Reopen the active chapter in the Process Editor before applying changes.";
+                return false;
+            }
+
+            Dictionary<string, ChapterStepNode> nodes = new Dictionary<string, ChapterStepNode>();
+            foreach (ChapterStepNode node in GetNodes().OfType<ChapterStepNode>())
+            {
+                if (string.IsNullOrEmpty(node.StepId) || !nodes.TryAdd(node.StepId, node))
+                {
+                    message = "The graph contains new or duplicated Steps. Restore the original nodes before applying changes.";
+                    return false;
+                }
+            }
+
+            if (nodes.Count != chapter.Data.Steps.Count)
+            {
+                message = "The graph is missing Steps. Restore the original nodes before applying changes.";
+                return false;
+            }
+
+            foreach (IStep step in chapter.Data.Steps)
+            {
+                if (!nodes.Remove(step.Id.ToString("N"), out ChapterStepNode node))
+                {
+                    message = "The chapter Steps changed outside this graph. Reopen the chapter in the Process Editor.";
+                    return false;
+                }
+
+                steps.Add(step, node);
+            }
+
+            message = null;
+            return true;
+        }
+
         internal void Rebuild(IChapter chapter)
         {
             chapterId = chapter.Id.ToString("N");
@@ -28,14 +76,14 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             ChapterStartNode start = new ChapterStartNode();
             AddNode(start);
-            start.Position = chapter.ChapterMetadata.EntryNodePosition;
+            start.SetSourcePosition(chapter.ChapterMetadata.EntryNodePosition);
 
             Dictionary<IStep, ChapterStepNode> nodes = new Dictionary<IStep, ChapterStepNode>();
             foreach (IStep step in chapter.Data.Steps)
             {
                 ChapterStepNode node = new ChapterStepNode(step);
                 AddNode(node);
-                node.Position = step.StepMetadata.Position;
+                node.SetSourcePosition(step.StepMetadata.Position);
                 nodes.Add(step, node);
             }
 

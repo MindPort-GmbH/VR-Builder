@@ -15,6 +15,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal const string CacheFolder = "Assets/VRBuilderGraphToolkitCache";
         private const string MenuPath = "Tools/VR Builder/Preview in Graph Toolkit (experimental)";
         private const string PreviewPath = CacheFolder + "/Chapter Preview." + ChapterPreviewGraph.Extension;
+        private IChapter sourceChapter;
 
         [InitializeOnLoadMethod]
         private static void Register()
@@ -28,7 +29,22 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             try
             {
-                return Open(chapter);
+                foreach (EditorWindow window in PreviewWindows())
+                {
+                    if (sourceChapter == chapter && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && graph.Displays(chapter))
+                    {
+                        window.Focus();
+                        return true;
+                    }
+                }
+
+                bool opened = Open(chapter);
+                if (opened)
+                {
+                    sourceChapter = chapter;
+                }
+
+                return opened;
             }
             catch (Exception exception)
             {
@@ -40,6 +56,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         void IGraphToolkitProcessView.Refresh(IChapter chapter)
         {
             Build(chapter, PreviewPath);
+            sourceChapter = chapter;
         }
 
         bool IGraphToolkitProcessView.Close()

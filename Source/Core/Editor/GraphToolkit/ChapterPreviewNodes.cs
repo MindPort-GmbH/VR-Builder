@@ -6,7 +6,31 @@ using UnityEngine;
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
     [Serializable]
-    internal sealed class ChapterStartNode : Node
+    internal abstract class ChapterLayoutNode : Node
+    {
+        [SerializeField] private Vector2 sourcePosition;
+
+        internal Vector2 SourcePosition => sourcePosition;
+
+        internal void SetSourcePosition(Vector2 position)
+        {
+            sourcePosition = position;
+            Position = position;
+        }
+
+        internal void RebaseSourcePosition(Vector2 position)
+        {
+            if (Position == sourcePosition)
+            {
+                Position = position;
+            }
+
+            sourcePosition = position;
+        }
+    }
+
+    [Serializable]
+    internal sealed class ChapterStartNode : ChapterLayoutNode
     {
         public override void OnEnable()
         {
@@ -20,7 +44,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     }
 
     [Serializable]
-    internal sealed class ChapterStepNode : Node
+    internal sealed class ChapterStepNode : ChapterLayoutNode
     {
         [SerializeField] private string stepId;
         [SerializeField] private string stepName;

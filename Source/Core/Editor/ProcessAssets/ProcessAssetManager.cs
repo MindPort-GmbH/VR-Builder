@@ -274,6 +274,25 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public static void Save(IProcess process) => SaveForEditor(process, overwrite: false);
 
+        internal static bool TrySave(IProcess process)
+        {
+            if (ReferenceEquals(process, suppressedAutosave) && suppressedAutosave != null)
+            {
+                return false;
+            }
+
+            try
+            {
+                SaveForEditor(process, overwrite: false, throwOnError: true);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogError(exception);
+                return false;
+            }
+        }
+
         internal static void SaveOverExternalChange(IProcess process) => SaveForEditor(process, overwrite: true);
 
         internal static void EnsureProcessPathAvailable(string directory)
@@ -493,8 +512,14 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (updateWatcher)
                 {
-                    savedFileHashes = GetFileHashes(watcher.Path);
-                    watcher.EnableRaisingEvents = watcherWasEnabled;
+                    try
+                    {
+                        savedFileHashes = GetFileHashes(watcher.Path);
+                    }
+                    finally
+                    {
+                        watcher.EnableRaisingEvents = watcherWasEnabled;
+                    }
                 }
             }
         }
