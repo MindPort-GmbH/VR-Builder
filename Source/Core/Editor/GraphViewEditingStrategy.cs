@@ -47,6 +47,8 @@ namespace VRBuilder.Core.Editor
             {
                 graphView.SelectStep(previousStep);
             }
+
+            ProcessFileChangePrompt.CheckOnOpen();
         }
 
         /// <inheritdoc/>
@@ -83,7 +85,7 @@ namespace VRBuilder.Core.Editor
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess);
             }
             processWindow = null;
         }
@@ -98,7 +100,7 @@ namespace VRBuilder.Core.Editor
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess);
             }
 
             stepWindow = null;
@@ -170,6 +172,7 @@ namespace VRBuilder.Core.Editor
                 stepWindow?.SetStep(CurrentStep);
             }
 
+            ProcessFileChangePrompt.CheckOnOpen();
             return true;
         }
 
@@ -217,9 +220,10 @@ namespace VRBuilder.Core.Editor
         /// <inheritdoc/>
         public virtual void HandleCurrentProcessChanged(string processName)
         {
-            if (CurrentProcess != null && CurrentProcess.Data.Name != processName)
+            if (CurrentProcess != null && CurrentProcess.Data.Name != processName &&
+                !ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess))
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                return;
             }
 
             EditorPrefs.SetString(GlobalEditorHandler.LastEditedProcessNameKey, processName);
@@ -330,7 +334,7 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessFileChangePrompt.SaveIfUnchanged(CurrentProcess);
             }
         }
 

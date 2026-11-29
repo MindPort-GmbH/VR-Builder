@@ -1,4 +1,3 @@
-using System.IO;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEditor.Toolbars;
@@ -40,34 +39,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return;
             }
 
-            try
-            {
-                if (ProcessAssetManager.HasExternalFileChange())
-                {
-                    int decision = EditorUtility.DisplayDialogComplex(
-                        "External process file change",
-                        "The process changed on disk. Reloading discards unsaved process edits. Saving the loaded process overwrites the changed files.",
-                        "Reload from Disk", "Cancel", "Overwrite on Disk");
-                    if (decision == 0)
-                    {
-                        GlobalEditorHandler.SetCurrentProcess(process.Data.Name);
-                    }
-
-                    if (decision != 2)
-                    {
-                        return;
-                    }
-                }
-
-                if (!ProcessAssetManager.TrySave(process))
-                {
-                    EditorUtility.DisplayDialog(DialogTitle, "The process could not be saved. Check the Console and try saving again.", "OK");
-                }
-            }
-            catch (IOException)
-            {
-                EditorUtility.DisplayDialog(DialogTitle, "The process file is currently unavailable. Try saving again when it can be read.", "OK");
-            }
+            ProcessFileChangePrompt.SaveInteractively(process);
         }
     }
 }
