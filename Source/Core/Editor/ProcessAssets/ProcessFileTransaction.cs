@@ -96,10 +96,9 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 this.original = original;
                 this.replacement = replacement;
                 string directory = Path.GetDirectoryName(path);
-                string name = Path.GetFileName(path);
-                string suffix = Guid.NewGuid().ToString("N");
-                staged = Path.Combine(directory, $".{name}.vrbuilder-{suffix}.tmp");
-                backup = Path.Combine(directory, $".{name}.vrbuilder-{suffix}.backup");
+                string temporaryName = $".vrbuilder-{Guid.NewGuid():N}";
+                staged = Path.Combine(directory, temporaryName + ".tmp");
+                backup = Path.Combine(directory, temporaryName + ".backup");
             }
 
             internal void Stage()

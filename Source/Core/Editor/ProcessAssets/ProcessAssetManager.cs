@@ -106,13 +106,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             editingCheckout = null;
             if (EditingSerializer == null || string.IsNullOrWhiteSpace(processName))
             {
-                IProcess process = Load(processName);
-                if (process != null)
-                {
-                    legacySaveBaselines.Add(process, SerializeLegacyAssets(process));
-                }
-
-                return process;
+                return Load(processName);
             }
 
             string directory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
@@ -277,7 +271,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         internal static bool IsAutosaveSuppressed(IProcess process) =>
             suppressedAutosave != null && ReferenceEquals(process, suppressedAutosave);
 
-        internal static bool TrySave(IProcess process, bool overwriteExternalChanges = false)
+        internal static bool TrySave(IProcess process, bool onlyIfModified = false, bool overwriteExternalChanges = false)
         {
             if (IsAutosaveSuppressed(process))
             {
@@ -286,6 +280,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
             try
             {
+                if (onlyIfModified && (CheckoutOf(process) != null || legacySaveBaselines.TryGetValue(process, out _)) &&
+                    !HasUnsavedEditorChanges(process))
+                {
+                    return true;
+                }
+
                 SaveForEditor(process, overwrite: overwriteExternalChanges, throwOnError: true);
                 return true;
             }
@@ -697,7 +697,20 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
                 try
                 {
-                    return assetStrategy.GetProcessFromSerializedData(processData, additionalData, EditorConfigurator.Instance.Serializer);
+                    IProcess process = assetStrategy.GetProcessFromSerializedData(processData, additionalData, EditorConfigurator.Instance.Serializer);
+                    if (process != null)
+                    {
+                        try
+                        {
+                            legacySaveBaselines.Add(process, SerializeLegacyAssets(process));
+                        }
+                        catch (Exception exception)
+                        {
+                            UnityEngine.Debug.LogWarning($"VR Builder could not establish an automatic save baseline for '{processName}'. {exception.Message}");
+                        }
+                    }
+
+                    return process;
                 }
                 catch (Exception ex)
                 {
