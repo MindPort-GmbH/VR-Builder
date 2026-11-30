@@ -31,7 +31,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     return false;
                 }
 
-                return ProcessAssetManager.TrySave(process);
+                return ProcessAssetManager.TrySave(process, onlyIfModified: true);
             }
             catch (IOException exception)
             {

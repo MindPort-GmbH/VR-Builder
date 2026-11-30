@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using UnityEditor;
 using VRBuilder.Core.Configuration;
@@ -23,6 +24,8 @@ namespace VRBuilder.Core.Editor.ProcessAssets
     {
         private static FileSystemWatcher watcher;
         private static Dictionary<string, byte[]> savedFileHashes = new Dictionary<string, byte[]>();
+        private static readonly ConditionalWeakTable<IProcess, Dictionary<string, byte[]>> savedProcessHashes =
+            new ConditionalWeakTable<IProcess, Dictionary<string, byte[]>>();
 
         /// <summary>
         /// Called when an external change to the process file is detected.
@@ -101,17 +104,26 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             TrySave(process);
         }
 
-        internal static bool TrySave(IProcess process)
+        internal static bool TrySave(IProcess process, bool onlyIfModified = false)
         {
-            if (watcher != null)
-            {
-                watcher.EnableRaisingEvents = false;
-            }
-
             bool saved = false;
+            FileSystemWatcher suspendedWatcher = null;
             try
             {
-                IDictionary<string, byte[]> assetData = EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
+                IDictionary<string, byte[]> assetData = SerializeAssets(process);
+                Dictionary<string, byte[]> hashes = HashSerializedAssets(assetData);
+                if (onlyIfModified && savedProcessHashes.TryGetValue(process, out Dictionary<string, byte[]> baseline) &&
+                    baseline.Count == hashes.Count && hashes.All(file => baseline.TryGetValue(file.Key, out byte[] hash) && file.Value.SequenceEqual(hash)))
+                {
+                    return true;
+                }
+
+                if (watcher != null)
+                {
+                    watcher.EnableRaisingEvents = false;
+                    suspendedWatcher = watcher;
+                }
+
                 string directory = Path.GetFullPath(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name));
                 string extension = EditorConfigurator.Instance.Serializer.FileFormat;
                 var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -130,6 +142,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     ? Directory.GetFiles(directory, $"*.{extension}").Where(path => !files.ContainsKey(path)).ToArray()
                     : Array.Empty<string>();
                 ProcessFileTransaction.Write(files, obsolete, path => AssetDatabase.MakeEditable(path.Replace('\\', '/')));
+                RememberSavedProcess(process, hashes);
                 saved = true;
             }
             catch (Exception ex)
@@ -138,7 +151,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
             finally
             {
-                if (watcher != null)
+                if (suspendedWatcher != null && ReferenceEquals(watcher, suspendedWatcher))
                 {
                     try
                     {
@@ -157,6 +170,25 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
 
             return saved;
+        }
+
+        private static IDictionary<string, byte[]> SerializeAssets(IProcess process)
+        {
+            return EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
+        }
+
+        private static Dictionary<string, byte[]> HashSerializedAssets(IDictionary<string, byte[]> assets)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                return assets.ToDictionary(asset => asset.Key, asset => sha.ComputeHash(asset.Value), StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        private static void RememberSavedProcess(IProcess process, Dictionary<string, byte[]> hashes)
+        {
+            savedProcessHashes.Remove(process);
+            savedProcessHashes.Add(process, hashes);
         }
 
         private static byte[] CreateSerializedManifest(IDictionary<string, byte[]> assetData)
@@ -193,15 +225,34 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 savedFileHashes = GetFileHashes(ProcessAssetUtils.GetProcessAssetDirectory(processName));
                 SetupWatcher(processName);
 
+                IProcess process;
                 try
                 {
-                    return assetStrategy.GetProcessFromSerializedData(processData, additionalData, EditorConfigurator.Instance.Serializer);
+                    process = assetStrategy.GetProcessFromSerializedData(processData, additionalData, EditorConfigurator.Instance.Serializer);
                 }
                 catch (Exception ex)
                 {
                     UnityEngine.Debug.LogError($"Failed to load the process '{processName}' from '{processAssetPath}' because of: \n{ex.Message}");
                     UnityEngine.Debug.LogError(ex);
+                    return null;
                 }
+
+                if (process == null)
+                {
+                    return null;
+                }
+
+                // Compare automatic saves with the loaded model so older file encodings keep their original bytes.
+                try
+                {
+                    RememberSavedProcess(process, HashSerializedAssets(SerializeAssets(process)));
+                }
+                catch (Exception exception)
+                {
+                    UnityEngine.Debug.LogWarning($"VR Builder could not establish an automatic save baseline for '{processName}'. {exception.Message}");
+                }
+
+                return process;
             }
             else
             {
