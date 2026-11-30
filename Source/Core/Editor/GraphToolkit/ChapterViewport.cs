@@ -83,6 +83,48 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             return viewModel != null ? Native.GraphState?.GetValue(viewModel) : null;
         }
 
+        internal static ChapterStepNode[] SelectedSteps(EditorWindow window)
+        {
+            object graphView = Native?.View.GetValue(window);
+            object selection = graphView != null ? Native.ViewSelection?.GetValue(graphView) : null;
+            if (selection == null || Native.UserNode == null || Native.GetSelection?.Invoke(selection, null) is not IEnumerable items)
+            {
+
+                return Array.Empty<ChapterStepNode>();
+            }
+
+            return items.Cast<object>()
+                .Where(model => Native.UserNode.DeclaringType.IsInstanceOfType(model))
+                .Select(model => Native.UserNode.GetValue(model)).OfType<ChapterStepNode>().ToArray();
+        }
+
+        internal static void SelectSteps(EditorWindow window, IEnumerable<ChapterStepNode> nodes)
+        {
+            object graphView = Native?.View.GetValue(window);
+            object viewModel = graphView != null ? Native.ViewModel?.GetValue(graphView) : null;
+            object selection = viewModel != null ? Native.SelectionState?.GetValue(viewModel) : null;
+            if (selection == null || Native.SetSelection == null)
+            {
+
+                return;
+            }
+
+            object[] items = nodes.Select(node => Native.NodeModel.GetValue(node)).OfType<object>().ToArray();
+            Array models = Array.CreateInstance(Native.ElementModel, items.Length);
+            for (int index = 0; index < items.Length; index++)
+            {
+                models.SetValue(items[index], index);
+            }
+            // Selection follows the model command without adding a separate native Undo operation.
+            using IDisposable update = Native.SelectionUpdate?.GetValue(selection) as IDisposable;
+
+            if (update != null)
+            {
+                Native.ClearSelection.Invoke(update, null);
+                Native.SetSelection.Invoke(update, new object[] { models, true, false });
+            }
+        }
+
         private string Key => "VRBuilder.GraphToolkit.Viewport." + chapterId.ToString("N");
 
         private void Initialize()
@@ -209,6 +251,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             internal Type ElementModel;
             internal ConstructorInfo Select;
             internal object ReplaceSelection;
+            internal PropertyInfo SelectionState;
+            internal PropertyInfo SelectionUpdate;
+            internal MethodInfo ClearSelection;
+            internal MethodInfo SetSelection;
 
             internal static Access TryCreate()
             {
@@ -264,6 +310,14 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 access.NodeModel = typeof(INode).GetProperty("NodeModel", Instance);
                 access.UserNode = toolkit.GetType("Unity.GraphToolkit.Editor.Implementation.IUserNodeModelImp")?.GetProperty("Node", Instance);
                 access.ElementModel = toolkit.GetType("Unity.GraphToolkit.Editor.GraphElementModel");
+                access.SelectionState = access.ViewModel?.PropertyType.GetProperty("SelectionState", Instance);
+                access.SelectionUpdate = access.SelectionState?.PropertyType.GetProperty("UpdateScope", Instance);
+                access.ClearSelection = access.SelectionUpdate?.PropertyType.GetMethod("ClearSelection", Instance);
+                if (access.ElementModel != null && access.ClearSelection != null && access.NodeModel != null)
+                {
+                    access.SetSelection = access.SelectionUpdate.PropertyType.GetMethod("SelectElements", Instance, null,
+                        new[] { typeof(IEnumerable<>).MakeGenericType(access.ElementModel), typeof(bool), typeof(bool) }, null);
+                }
                 Type selectCommand = toolkit.GetType("Unity.GraphToolkit.Editor.SelectElementsCommand");
                 Type mode = selectCommand?.GetNestedType("SelectionMode", BindingFlags.Public | BindingFlags.NonPublic);
                 if (access.GetSelection != null && access.NodeModel != null && access.UserNode != null &&

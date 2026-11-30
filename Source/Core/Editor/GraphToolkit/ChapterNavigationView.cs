@@ -7,8 +7,10 @@ using UnityEditor;
 using UnityEditor.Overlays;
 using UnityEditor.Toolbars;
 using UnityEditor.UIElements;
+using UnityEngine;
 using UnityEngine.UIElements;
 using VRBuilder.Core.Behaviors;
+using VRBuilder.Core.Editor.UI.GraphView;
 using VRBuilder.Core.Editor.UndoRedo;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
@@ -19,10 +21,14 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChapterNavigationView
     {
         private const string LinksName = "vrbuilder-child-chapter-links";
+        private const string DestinationName = "vrbuilder-chapter-destination";
         private const string BreadcrumbsName = "vrbuilder-chapter-breadcrumbs";
         private const string ChaptersToggleName = "vrbuilder-chapters-toggle";
+        private const string ChaptersVisibleKey = "VRBuilder.GraphToolkit.ChaptersVisible";
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         private static readonly Assembly Toolkit = typeof(IGraphWindow).Assembly;
+        private static readonly Type NativeGraphView = Toolkit.GetType("Unity.GraphToolkit.Editor.GraphView");
+        private static readonly Type NativeInspectorView = Toolkit.GetType("Unity.GraphToolkit.Editor.ModelInspectorView");
         // GTK has no public API for adding controls to its node views.
         private static readonly PropertyInfo NativeNodeModel = Toolkit.GetType("Unity.GraphToolkit.Editor.NodeView")
             ?.GetProperty("NodeModel", Instance);
@@ -31,6 +37,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         private readonly EditorWindow window;
         private readonly Dictionary<Guid, IStep> steps = new Dictionary<Guid, IStep>();
+        private static Guid inspectedTreeEntry;
+        private static IProcess inspectedProcess;
 
         private ChapterNavigationView(EditorWindow window)
         {
@@ -57,6 +65,31 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     chapters.displayed = false;
                     window.overlayCanvas.RestoreOverlay(chapters, chaptersLayout);
                 }
+                else
+                {
+                    chapters.displayed = SessionState.GetBool(ChaptersVisibleKey, true);
+                }
+
+                if (chapters.displayed && chapters.rootVisualElement.style.display.value == DisplayStyle.None)
+                {
+                    // The native layout restore can leave the root hidden with displayed already true.
+                    chapters.displayed = false;
+                    chapters.displayed = true;
+                }
+
+                chapters.displayedChanged += visible => SessionState.SetBool(ChaptersVisibleKey, visible);
+                root.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    for (VisualElement element = evt.target as VisualElement; element != null; element = element.parent)
+                    {
+                        if (NativeGraphView?.IsInstanceOfType(element) == true)
+                        {
+                            inspectedTreeEntry = Guid.Empty;
+                            RefreshTreeInspector(window, (window as IGraphWindow)?.Graph as ChapterPreviewGraph);
+                            break;
+                        }
+                    }
+                }, TrickleDown.TrickleDown);
                 root.schedule.Execute(() => RefreshWindowControls(window, chapters)).Every(150);
                 if (NativeNodeModel != null && NativeUserNode != null)
                 {
@@ -83,8 +116,105 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 nativeSave.style.display = DisplayStyle.None;
             }
             RefreshChaptersToggle(window, chapters);
+            RefreshWindowTitle(window, graph);
             RefreshBreadcrumbs(window, graph);
             RefreshInspectorDescription(window);
+            RefreshTreeInspector(window, graph);
+        }
+
+        internal static void InspectTreeEntry(Guid id)
+        {
+            inspectedProcess = GlobalEditorHandler.GetCurrentProcess();
+            inspectedTreeEntry = id;
+            EditorWindow window = ChapterPreview.PreviewWindows().FirstOrDefault(candidate =>
+                (candidate as IGraphWindow)?.Graph is ChapterPreviewGraph graph && graph.GetActiveChapter() != null);
+            if (window != null && window.TryGetOverlay("gtf-inspector", out Overlay inspector))
+            {
+                ChapterViewport.SelectSteps(window, Array.Empty<ChapterStepNode>());
+                inspector.displayed = true;
+                inspector.collapsed = false;
+                RefreshTreeInspector(window, (window as IGraphWindow)?.Graph as ChapterPreviewGraph);
+            }
+        }
+
+        private static void RefreshTreeInspector(EditorWindow window, ChapterPreviewGraph graph)
+        {
+            if (!window.TryGetOverlay("gtf-inspector", out Overlay inspector))
+            {
+                return;
+            }
+
+            const string fieldName = "vrbuilder-tree-entry-name";
+            VisualElement root = inspector.rootVisualElement;
+            TextField field = root.Q<TextField>(fieldName);
+            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            if (inspectedTreeEntry == Guid.Empty || process == null || inspectedProcess != process ||
+                graph?.GetActiveChapter() == null || !inspector.displayed || inspector.collapsed)
+            {
+                field?.RemoveFromHierarchy();
+                return;
+            }
+
+            IChapter chapter = ChapterNavigationToolbar.ResolveChapter(process, inspectedTreeEntry);
+            IChapter owner = chapter == null ? ProcessStepSearch.EnumerateChapterRoutes(process).Select(route => route[^1])
+                .FirstOrDefault(candidate => candidate.Data.Steps.Any(step => step.Id == inspectedTreeEntry)) : null;
+            IStep step = owner?.Data.Steps.FirstOrDefault(candidate => candidate.Id == inspectedTreeEntry);
+            if (chapter == null && step == null)
+            {
+                field?.RemoveFromHierarchy();
+                return;
+            }
+            VisualElement nativeView = root.Query<VisualElement>().Where(element =>
+                NativeInspectorView?.IsInstanceOfType(element) == true).First();
+            if (nativeView?.parent == null)
+            {
+                return;
+            }
+
+            string value = (chapter != null ? chapter.Data.Name : step.Data.Name) ?? string.Empty;
+            if (field == null)
+            {
+                field = new TextField { name = fieldName, isDelayed = true };
+                field.style.flexShrink = 0;
+                field.RegisterValueChangedCallback(evt =>
+                {
+                    if (field.userData is IChapter editedChapter)
+                    {
+                        ChapterNameEditing.RenameChapter(graph, process, editedChapter, evt.newValue);
+                    }
+                    else if (field.userData is ValueTuple<IChapter, IStep> editedStep)
+                    {
+                        ChapterNameEditing.RenameStep(graph, editedStep.Item1, editedStep.Item2, evt.newValue);
+                    }
+                });
+            }
+            if (field.parent != nativeView.parent)
+            {
+                field.RemoveFromHierarchy();
+                nativeView.parent.Insert(nativeView.parent.IndexOf(nativeView), field);
+            }
+            field.label = chapter != null ? "Chapter name" : "Step name";
+            field.userData = chapter != null ? (object)chapter : (owner, step);
+            if (field.value != value)
+            {
+                field.SetValueWithoutNotify(value);
+            }
+            field.SetEnabled(!EditorApplication.isPlayingOrWillChangePlaymode);
+        }
+
+        private static void RefreshWindowTitle(EditorWindow window, ChapterPreviewGraph graph)
+        {
+            if (graph.GetActiveChapter() is not IChapter chapter)
+            {
+                return;
+            }
+
+            string title = string.IsNullOrEmpty(chapter.Data.Name) ? "Unnamed chapter" : chapter.Data.Name;
+            GUIContent previous = window.titleContent;
+            if (previous.text != title)
+            {
+                window.titleContent = new GUIContent(title, previous.image, previous.tooltip);
+            }
         }
 
         private static void RefreshChaptersToggle(EditorWindow window, ChaptersOverlay chapters)
@@ -168,7 +298,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             IStep step = GlobalEditorHandler.GetCurrentStep();
             VisualElement root = inspector.rootVisualElement;
             TextField field = root.Q<TextField>(fieldName);
-            TextField nameField = root.Query<TextField>().Where(candidate => candidate.label == "Step name").First();
+            TextField nameField = root.Query<TextField>().Where(candidate =>
+                candidate.label == "Step name" && candidate.name != "vrbuilder-tree-entry-name").First();
             Label nameLabel = root.Query<Label>().Where(label => label.text == "Step name").First();
             VisualElement nameRow = nameField ?? (VisualElement)nameLabel?.GetFirstAncestorOfType<TextField>();
             if (nameRow != null)
@@ -189,12 +320,19 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             if (field == null)
             {
-                field = new TextField("Step description") { name = fieldName, isDelayed = true, multiline = true };
+                field = new TextField("Step description")
+                {
+                    name = fieldName,
+                    isDelayed = true,
+                    multiline = true,
+                    verticalScrollerVisibility = ScrollerVisibility.Auto
+                };
+                field.style.height = 72;
+                field.style.flexShrink = 0;
                 field.style.whiteSpace = WhiteSpace.Normal;
                 field.RegisterValueChangedCallback(evt =>
                 {
                     if (EditorApplication.isPlayingOrWillChangePlaymode || field.userData is not IStep editedStep ||
-                        GlobalEditorHandler.GetCurrentStep() != editedStep ||
                         GlobalEditorHandler.GetCurrentChapter() is not IChapter editedChapter ||
                         !editedChapter.Data.Steps.Contains(editedStep))
                     {
@@ -255,6 +393,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 }
             }
 
+            IProcess process = GlobalEditorHandler.GetCurrentProcess();
             window.rootVisualElement.Query<VisualElement>(className: "ge-node").ForEach(nodeView =>
             {
                 if (!NativeNodeModel.DeclaringType.IsInstanceOfType(nodeView))
@@ -268,6 +407,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     steps.TryGetValue(stepId, out IStep step))
                 {
                     UpdateButtons(nodeView, step);
+                    UpdateChapterDestination(nodeView, process, step);
                 }
             });
         }
@@ -282,7 +422,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return;
             }
 
-            if (links?.userData is ValueTuple<Guid, string, bool>[] previous && previous.SequenceEqual(destinations))
+            if (links?.userData is ValueTuple<Guid, string, bool, bool>[] previous && previous.SequenceEqual(destinations))
             {
                 return;
             }
@@ -295,7 +435,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             links.Clear();
             links.userData = destinations;
-            foreach ((Guid id, string label, bool isGroup) in destinations)
+            foreach ((Guid id, string label, bool isGroup, bool isOptional) in destinations)
             {
                 Button button = new Button(() => ChapterNavigationToolbar.RequestChapter(
                     (window as IGraphWindow)?.Graph as ChapterPreviewGraph, GlobalEditorHandler.GetCurrentProcess(), id))
@@ -304,20 +444,90 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     text = label,
                     userData = id
                 };
-                // The node drag and selection handlers listen for mouse events on ancestors.
-                button.RegisterCallback<MouseDownEvent>(evt => evt.StopPropagation());
-                button.RegisterCallback<MouseUpEvent>(evt => evt.StopPropagation());
-                links.Add(button);
+                StopNodeDrag(button);
+                if (isGroup)
+                {
+                    links.Add(button);
+                    continue;
+                }
+
+                VisualElement row = new VisualElement();
+                row.style.flexDirection = FlexDirection.Row;
+                row.style.alignItems = Align.Center;
+                button.style.flexGrow = 1;
+                row.Add(button);
+
+                Toggle optional = new Toggle("Optional") { name = "vrbuilder-parallel-path-optional", userData = id };
+                optional.SetValueWithoutNotify(isOptional);
+                optional.RegisterValueChangedCallback(evt =>
+                {
+                    optional.SetValueWithoutNotify(evt.previousValue);
+                    ProcessGraphCommands.Apply(window, (ChapterPreviewGraph graph, IChapter chapter, out string message) =>
+                        ChapterSpecialStepEditing.ToggleParallelPath(graph, chapter, step.Id, id, out message));
+                    UpdateButtons(nodeView, step);
+                });
+                StopNodeDrag(optional);
+                row.Add(optional);
+                links.Add(row);
             }
         }
 
-        private static IEnumerable<(Guid Id, string Label, bool IsGroup)> GetDestinations(IStep step)
+        private void UpdateChapterDestination(VisualElement nodeView, IProcess process, IStep step)
+        {
+            GoToChapterBehavior behavior = step.StepMetadata.StepType == "endChapter"
+                ? step.Data.Behaviors.Data.Behaviors.OfType<GoToChapterBehavior>().FirstOrDefault()
+                : null;
+            PopupField<Guid> destination = nodeView.Q<PopupField<Guid>>(DestinationName);
+            if (behavior == null || process == null)
+            {
+                destination?.RemoveFromHierarchy();
+                return;
+            }
+
+            Guid target = behavior.Data.ChapterReference.Id;
+            var choices = new List<(Guid Id, string Label)> { (Guid.Empty, "Default Chapter Order") };
+            choices.AddRange(process.Data.Chapters.Select((chapter, index) =>
+                (chapter.Id, $"{index + 1}. {(chapter.Data.Name ?? string.Empty).Replace('/', '∕')}")));
+            if (!choices.Exists(choice => choice.Id == target))
+            {
+                choices.Add((target, "Missing chapter"));
+            }
+
+            if (destination?.userData is List<(Guid, string)> previous && previous.SequenceEqual(choices))
+            {
+                if (destination.value != target)
+                {
+                    destination.SetValueWithoutNotify(target);
+                }
+                return;
+            }
+
+            destination?.RemoveFromHierarchy();
+            string Format(Guid id) => choices.Find(choice => choice.Id == id).Label;
+            destination = new PopupField<Guid>("Chapter Destination", choices.Select(choice => choice.Id).ToList(),
+                target, Format, Format) { name = DestinationName, userData = choices };
+            destination.labelElement.style.minWidth = 0;
+            destination.RegisterValueChangedCallback(evt =>
+                ProcessGraphCommands.Apply(window, (ChapterPreviewGraph graph, IChapter chapter, out string message) =>
+                    ChapterSpecialStepEditing.SetChapterTarget(graph, process, chapter, step.Id, evt.newValue, out message)));
+            StopNodeDrag(destination);
+            nodeView.Add(destination);
+        }
+
+        private static void StopNodeDrag(VisualElement control)
+        {
+            // The node drag and selection handlers listen for mouse events on ancestors.
+            control.RegisterCallback<MouseDownEvent>(evt => evt.StopPropagation());
+            control.RegisterCallback<MouseUpEvent>(evt => evt.StopPropagation());
+        }
+
+        private static IEnumerable<(Guid Id, string Label, bool IsGroup, bool IsOptional)> GetDestinations(IStep step)
         {
             foreach (IBehavior behavior in step.Data.Behaviors.Data.Behaviors)
             {
                 if (behavior is ExecuteChapterBehavior group && group.Data.Chapter is IChapter groupChapter)
                 {
-                    yield return (groupChapter.Id, $"Open Group · {groupChapter.Data.Name}", true);
+                    yield return (groupChapter.Id, $"Open Group · {groupChapter.Data.Name}", true, false);
                 }
                 else if (behavior is ExecuteChaptersBehavior parallel)
                 {
@@ -326,7 +536,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                         if (path?.Chapter is IChapter pathChapter)
                         {
                             string label = pathChapter.Data.Name + (path.IsOptional ? " (Optional)" : string.Empty);
-                            yield return (pathChapter.Id, label, false);
+                            yield return (pathChapter.Id, label, false, path.IsOptional);
                         }
                     }
                 }

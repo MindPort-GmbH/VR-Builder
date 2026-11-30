@@ -137,9 +137,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             chapterId = chapter.Id.ToString("N");
             foreach (INode node in GetNodes().ToArray())
             {
-                if (node is ChapterStartNode startNode)
+                if (node is ChapterLayoutNode chapterNode)
                 {
-                    ChapterCanvasMenu.SetStartDeletable(startNode, true);
+                    ChapterCanvasMenu.SetDeletable(chapterNode, true);
                 }
                 RemoveNode(node);
             }
