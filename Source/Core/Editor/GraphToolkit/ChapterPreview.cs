@@ -5,15 +5,16 @@ using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEditor.Overlays;
 using UnityEngine;
+using VRBuilder.Core.Editor.UI.GraphView;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
     /// <summary>
-    /// Opens a regenerable Graph Toolkit asset without writing back to the source process.
+    /// Opens the Graph Toolkit asset for a chapter without writing back to the source process.
     /// </summary>
     internal sealed class ChapterPreview : IGraphToolkitProcessView
     {
-        internal const string CacheFolder = "Assets/VRBuilderGraphToolkitCache";
+        internal const string CacheFolder = ChapterGraphFiles.Folder;
         private IChapter sourceChapter;
         private ChapterViewport viewport;
         private bool updatingFromNativeSelection;
@@ -43,6 +44,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             IChapter chapter = ChapterNavigationToolbar.ResolveChapter(GlobalEditorHandler.GetCurrentProcess(), graph.ChapterId);
             if (chapter != null)
             {
+                MigrateLegacyGraphs();
                 sourceChapter = chapter;
                 viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
                 ChapterNavigationView.Attach(window);
@@ -204,7 +206,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             return windows.Length > 0;
         }
 
-        private static IEnumerable<EditorWindow> PreviewWindows()
+        internal static IEnumerable<EditorWindow> PreviewWindows()
         {
             return Resources.FindObjectsOfTypeAll<EditorWindow>()
                 .Where(window => window is IGraphWindow graphWindow && graphWindow.Graph is ChapterPreviewGraph);
@@ -217,15 +219,22 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         private static bool Open(IChapter chapter)
         {
-            if (!AssetDatabase.IsValidFolder(CacheFolder))
-            {
-                AssetDatabase.CreateFolder("Assets", "VRBuilderGraphToolkitCache");
-            }
-
-            string path = $"{CacheFolder}/{chapter.Id:N}.{ChapterPreviewGraph.Extension}";
-            ChapterPreviewGraph graph = Build(chapter, path);
+            MigrateLegacyGraphs();
+            ChapterPreviewGraph graph = Build(chapter);
             UnityEngine.Object previewAsset = AssetDatabase.LoadMainAssetAtPath(GraphDatabase.GetGraphAssetPath(graph));
             return previewAsset != null && AssetDatabase.OpenAsset(previewAsset);
+        }
+
+        internal static ChapterPreviewGraph Build(IChapter chapter) => Build(chapter, ChapterGraphFiles.ResolvePath(chapter));
+
+        internal static string FindGraphAssetPath(IChapter chapter) => ChapterGraphFiles.FindPath(chapter.Id);
+
+        internal static void RenameGraphAsset(IChapter chapter, string name) => ChapterGraphFiles.Rename(chapter.Id, name);
+
+        private static void MigrateLegacyGraphs()
+        {
+            ChapterGraphFiles.MigrateLegacyGraphs(ProcessStepSearch.EnumerateChapterRoutes(GlobalEditorHandler.GetCurrentProcess())
+                .Select(route => route[^1]));
         }
 
         internal static ChapterPreviewGraph Build(IChapter chapter, string path)
