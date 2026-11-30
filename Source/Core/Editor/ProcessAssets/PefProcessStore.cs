@@ -385,7 +385,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
                 else
                 {
-                    start = steps[0].Id;
+                    start = StartStepOf(runtimeChapter, steps);
                 }
 
                 var stepIds = new HashSet<Guid>(steps.Select(step => step.Id));
@@ -534,6 +534,17 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             return PefLayoutKeys.KeyOf(form, guid, out _);
         }
 
+        private static Guid StartStepOf(IChapter chapter, List<IStep> steps)
+        {
+            IStep firstStep = chapter.Data?.FirstStep;
+            if (firstStep != null && steps.Any(step => step.Id == firstStep.Id))
+            {
+                return firstStep.Id;
+            }
+
+            return steps[0].Id;
+        }
+
         private static string LayoutNameOf(IProcess process, PefFormRecord form)
         {
             return ProcessNameOf(process, string.Empty) + LayoutSuffix;
@@ -566,7 +577,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     continue;
                 }
 
-                Guid start = steps[0].Id;
+                Guid start = StartStepOf(chapter, steps);
                 var positions = steps.Select(step => new PefLayoutPosition(
                     step.Id, KeyOf(form, step.Id), PositionOf(step).x, PositionOf(step).y)).ToList();
                 try
