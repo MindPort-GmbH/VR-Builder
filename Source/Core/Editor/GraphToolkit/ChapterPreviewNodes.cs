@@ -99,7 +99,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal void RebaseSourceName(string name)
         {
-            if (DraftName == stepName)
+            string draft = DraftName ?? string.Empty;
+            if (draft == (stepName ?? string.Empty) && draft != (name ?? string.Empty))
             {
                 GetNodeOptionByName(NameOption)?.TrySetValue(name ?? string.Empty);
             }

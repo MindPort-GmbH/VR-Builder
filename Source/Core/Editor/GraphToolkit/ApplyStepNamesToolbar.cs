@@ -7,7 +7,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     /// <summary>
     /// Applies Step names from the native graph inspector.
     /// </summary>
-    [GraphToolbarElement("VRBuilder/ApplyStepNames", typeof(ChapterPreviewGraph))]
     internal sealed class ApplyStepNamesToolbar : EditorToolbarButton, IAccessContainerWindow
     {
         public EditorWindow containerWindow { get; set; }

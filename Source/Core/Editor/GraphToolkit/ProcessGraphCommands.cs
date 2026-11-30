@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
+using UnityEngine;
 using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.UndoRedo;
 
@@ -73,8 +74,42 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return false;
             }
 
-            return ProcessFileChangePrompt.SaveInteractively(process, (out string message) =>
-                TrySaveCanvas(graph, chapter, () => ProcessAssetManager.TrySave(process), out message));
+            if (!ProcessFileChangePrompt.SaveInteractively(process, (out string message) =>
+                TrySaveCanvas(graph, chapter, () => ProcessAssetManager.TrySave(process), out message)))
+            {
+                return false;
+            }
+
+            bool graphSaved = true;
+            void OnGraphSaveLog(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Error || type == LogType.Exception)
+                {
+                    graphSaved = false;
+                }
+            }
+
+            // Graph Toolkit can report a write failure by logging an error without throwing.
+            Application.logMessageReceived += OnGraphSaveLog;
+            try
+            {
+                GraphDatabase.SaveGraph(graph);
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogException(exception);
+                graphSaved = false;
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnGraphSaveLog;
+            }
+
+            if (!graphSaved)
+            {
+                ShowMessage("The process was saved, but the graph cache could not be saved. See the Console for details.");
+            }
+            return graphSaved;
         }
 
         internal static bool TrySaveCanvas(ChapterPreviewGraph graph, IChapter chapter, Func<bool> save, out string message)

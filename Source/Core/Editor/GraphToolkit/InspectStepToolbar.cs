@@ -11,7 +11,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     /// <summary>
     /// Selects a live step from the generated graph using its process identity.
     /// </summary>
-    [GraphToolbarElement("VRBuilder/InspectStep", typeof(ChapterPreviewGraph))]
     internal sealed class InspectStepToolbar : EditorToolbarDropdown, IAccessContainerWindow
     {
         public EditorWindow containerWindow { get; set; }
