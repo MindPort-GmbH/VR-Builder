@@ -108,10 +108,28 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             ChapterPreviewGraph graph = PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph)
                 .OfType<ChapterPreviewGraph>().FirstOrDefault(candidate => candidate.Displays(chapter));
-            return ConfirmLeavingChapter(graph, chapter, () => EditorUtility.DisplayDialogComplex(
-                "Unapplied Canvas Changes",
-                "Save or discard your canvas changes before leaving this chapter.",
-                "Save and Switch", "Keep Editing", "Discard and Switch"), () => ProcessGraphCommands.Save(graph, chapter));
+            if (graph == null || EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                return true;
+            }
+
+            if (!ProcessGraphCommands.Save(graph, chapter))
+            {
+                return false;
+            }
+
+            try
+            {
+                GraphDatabase.SaveGraph(graph);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogException(exception);
+                EditorUtility.DisplayDialog("VR Builder Process Editor",
+                    "The graph cache could not be saved. See the Console for details.", "OK");
+                return false;
+            }
         }
 
         internal static bool ConfirmLeavingChapter(ChapterPreviewGraph graph, IChapter chapter, Func<int> choose, Func<bool> save)
