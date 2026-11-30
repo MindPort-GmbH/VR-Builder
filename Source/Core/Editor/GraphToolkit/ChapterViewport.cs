@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Linq;
 using System.Reflection;
 using Unity.GraphToolkit.Editor;
@@ -9,31 +10,37 @@ using UnityEngine.UIElements;
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
     /// <summary>
-    /// Preserves native canvas navigation within the editor session when GTK creates a new window per chapter.
+    /// Bridges native canvas state to the VR Builder editor on the verified Graph Toolkit version.
     /// </summary>
     internal sealed class ChapterViewport
     {
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        private static readonly Access Native = Application.unityVersion == "6000.6.11f1" ? Access.TryCreate() : null;
+        private static readonly Access Native = Access.TryCreate();
 
         private readonly EditorWindow window;
         private readonly Guid chapterId;
+        private readonly Action<ChapterPreviewGraph, Guid> selectionChanged;
         private object view;
+        private object selectedModel;
+        private Guid? requestedStep;
+        private int selectionAttempts;
+        private IVisualElementScheduledItem selectionUpdate;
 
-        private ChapterViewport(EditorWindow window, Guid chapterId)
+        private ChapterViewport(EditorWindow window, Guid chapterId, Action<ChapterPreviewGraph, Guid> selectionChanged)
         {
             this.window = window;
             this.chapterId = chapterId;
+            this.selectionChanged = selectionChanged;
         }
 
-        internal static ChapterViewport Attach(EditorWindow window, Guid chapterId)
+        internal static ChapterViewport Attach(EditorWindow window, Guid chapterId, Action<ChapterPreviewGraph, Guid> selectionChanged)
         {
             if (Native == null)
             {
                 return null;
             }
 
-            ChapterViewport viewport = new ChapterViewport(window, chapterId);
+            ChapterViewport viewport = new ChapterViewport(window, chapterId, selectionChanged);
             // Unity frames the canvas during its initial layout. Restore after that pass.
             window.rootVisualElement.schedule.Execute(viewport.Initialize).ExecuteLater(100);
             return viewport;
@@ -62,12 +69,73 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             window.rootVisualElement.RegisterCallback<DetachFromPanelEvent>(OnDetach);
+            if (Native.Select != null)
+            {
+                selectionUpdate = window.rootVisualElement.schedule.Execute(UpdateSelection).Every(50);
+            }
         }
 
         private void OnDetach(DetachFromPanelEvent evt)
         {
             Capture();
+            selectionUpdate?.Pause();
             view = null;
+        }
+
+        internal void SelectStep(Guid? stepId)
+        {
+            requestedStep = stepId;
+            selectionAttempts = 2;
+        }
+
+        private void UpdateSelection()
+        {
+            if (view is not VisualElement element || element.panel == null ||
+                window == null || ((IGraphWindow)window).Graph is not ChapterPreviewGraph graph ||
+                graph.ChapterId != chapterId || graph.GetActiveChapter() == null ||
+                element.panel.GetCapturingElement(PointerId.mousePointerId) != null)
+            {
+                return;
+            }
+
+            object selection = Native.ViewSelection.GetValue(view);
+            object selected = selection != null && Native.GetSelection.Invoke(selection, null) is IList { Count: 1 } items
+                ? items[0]
+                : null;
+            if (requestedStep is Guid stepId)
+            {
+                ChapterStepNode node = graph.FindStepNode(stepId);
+                object model = node != null ? Native.NodeModel.GetValue(node) : null;
+                if (model != null && !ReferenceEquals(model, selected) && selectionAttempts-- > 0)
+                {
+                    // GTK can still be loading its selection state when the window first opens.
+                    Array models = Array.CreateInstance(Native.ElementModel, 1);
+                    models.SetValue(model, 0);
+                    object command = Native.Select.Invoke(new object[] { Native.ReplaceSelection, false, models });
+                    Native.Dispatch.Invoke(view, new[] { command, Native.DefaultDiagnostics });
+                    return;
+                }
+
+                requestedStep = null;
+                if (ReferenceEquals(model, selected))
+                {
+                    selectedModel = model;
+                    return;
+                }
+            }
+
+            if (ReferenceEquals(selected, selectedModel))
+            {
+                return;
+            }
+
+            selectedModel = selected;
+            if (selected != null && Native.UserNode.DeclaringType.IsInstanceOfType(selected) &&
+                Native.UserNode.GetValue(selected) is ChapterStepNode stepNode &&
+                Guid.TryParseExact(stepNode.StepId, "N", out Guid selectedStep))
+            {
+                selectionChanged(graph, selectedStep);
+            }
         }
 
         internal void Capture()
@@ -81,7 +149,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         }
 
         // IGraphWindow in Unity 6.6.11 exposes only Graph. These signature checks keep the
-        // optional viewport integration isolated from loading and editing process data.
+        // optional native view integration isolated from loading and editing process data.
         private sealed class Access
         {
             internal PropertyInfo View;
@@ -90,6 +158,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             internal ConstructorInfo Reframe;
             internal MethodInfo Dispatch;
             internal object DefaultDiagnostics;
+            internal PropertyInfo ViewSelection;
+            internal MethodInfo GetSelection;
+            internal PropertyInfo NodeModel;
+            internal PropertyInfo UserNode;
+            internal Type ElementModel;
+            internal ConstructorInfo Select;
+            internal object ReplaceSelection;
 
             internal static Access TryCreate()
             {
@@ -105,16 +180,20 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     return parameters.Length == 3 && parameters[0].ParameterType == typeof(Vector3) &&
                         parameters[1].ParameterType == typeof(Vector3) && !parameters[2].ParameterType.IsValueType;
                 });
-                MethodInfo dispatch = view?.PropertyType.GetMethod("Dispatch", Instance);
+                MethodInfo dispatch = view?.PropertyType.GetMethods(Instance).FirstOrDefault(method =>
+                {
+                    ParameterInfo[] parameters = method.GetParameters();
+                    return method.Name == "Dispatch" && command != null && parameters.Length == 2 &&
+                        parameters[0].ParameterType.IsAssignableFrom(command) && parameters[1].ParameterType.IsEnum;
+                });
                 ParameterInfo[] dispatchParameters = dispatch?.GetParameters();
                 if (pan?.PropertyType != typeof(Vector2) || zoom?.PropertyType != typeof(float) || reframe == null ||
-                    dispatchParameters?.Length != 2 || !dispatchParameters[0].ParameterType.IsAssignableFrom(command) ||
-                    !dispatchParameters[1].ParameterType.IsEnum)
+                    dispatchParameters == null)
                 {
                     return null;
                 }
 
-                return new Access
+                Access access = new Access
                 {
                     View = view,
                     Pan = pan,
@@ -123,6 +202,24 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     Dispatch = dispatch,
                     DefaultDiagnostics = Activator.CreateInstance(dispatchParameters[1].ParameterType)
                 };
+
+                access.ViewSelection = view.PropertyType.GetProperty("ViewSelection", Instance);
+                access.GetSelection = access.ViewSelection?.PropertyType.GetMethod("GetSelection", Instance);
+                access.NodeModel = typeof(INode).GetProperty("NodeModel", Instance);
+                access.UserNode = toolkit.GetType("Unity.GraphToolkit.Editor.Implementation.IUserNodeModelImp")?.GetProperty("Node", Instance);
+                access.ElementModel = toolkit.GetType("Unity.GraphToolkit.Editor.GraphElementModel");
+                Type selectCommand = toolkit.GetType("Unity.GraphToolkit.Editor.SelectElementsCommand");
+                Type mode = selectCommand?.GetNestedType("SelectionMode", BindingFlags.Public | BindingFlags.NonPublic);
+                if (access.GetSelection != null && access.NodeModel != null && access.UserNode != null &&
+                    access.ElementModel != null && mode?.IsEnum == true && Enum.IsDefined(mode, "Replace") &&
+                    dispatchParameters[0].ParameterType.IsAssignableFrom(selectCommand))
+                {
+                    access.ReplaceSelection = Enum.Parse(mode, "Replace");
+                    access.Select = selectCommand.GetConstructor(Instance, null,
+                        new[] { mode, typeof(bool), access.ElementModel.MakeArrayType() }, null);
+                }
+
+                return access;
             }
         }
     }

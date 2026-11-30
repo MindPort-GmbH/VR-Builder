@@ -15,6 +15,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal const string CacheFolder = "Assets/VRBuilderGraphToolkitCache";
         private IChapter sourceChapter;
         private ChapterViewport viewport;
+        private bool updatingFromNativeSelection;
 
         [InitializeOnLoadMethod]
         private static void Register()
@@ -42,15 +43,45 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             if (chapter != null)
             {
                 sourceChapter = chapter;
-                viewport = ChapterViewport.Attach(window, chapter.Id);
+                viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
                 IStep step = RestoreSelection(chapter);
                 GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, step);
+                viewport?.SelectStep(step?.Id);
             }
         }
 
         void IGraphToolkitProcessView.RememberSelection(IChapter chapter, IStep step)
         {
             SessionState.SetString(SelectionKey(chapter), step?.Id.ToString("N") ?? string.Empty);
+            if (sourceChapter == chapter && !updatingFromNativeSelection)
+            {
+                viewport?.SelectStep(step?.Id);
+            }
+        }
+
+        private void OnNativeStepSelected(ChapterPreviewGraph graph, Guid stepId)
+        {
+            IChapter chapter = graph.GetActiveChapter();
+            if (chapter == null || chapter != sourceChapter)
+            {
+                return;
+            }
+
+            IStep step = chapter.Data.Steps.FirstOrDefault(candidate => candidate.Id == stepId);
+            if (step == null || step == GlobalEditorHandler.GetCurrentStep())
+            {
+                return;
+            }
+
+            updatingFromNativeSelection = true;
+            try
+            {
+                GlobalEditorHandler.ChangeCurrentStep(step);
+            }
+            finally
+            {
+                updatingFromNativeSelection = false;
+            }
         }
 
         private static IStep RestoreSelection(IChapter chapter)
@@ -101,7 +132,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
                 sourceChapter = chapter;
                 EditorWindow opened = PreviewWindows().FirstOrDefault(window => ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter));
-                viewport = opened != null ? ChapterViewport.Attach(opened, chapter.Id) : null;
+                viewport = opened != null ? ChapterViewport.Attach(opened, chapter.Id, OnNativeStepSelected) : null;
                 foreach (EditorWindow window in previousWindows)
                 {
                     if (window != null && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && !graph.Displays(chapter))
