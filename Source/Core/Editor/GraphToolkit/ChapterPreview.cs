@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
+using UnityEditor.Overlays;
 using UnityEngine;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
@@ -45,6 +46,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 sourceChapter = chapter;
                 viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
                 ChapterNavigationView.Attach(window);
+                ChapterCanvasMenu.Attach(window);
                 IStep step = RestoreSelection(chapter);
                 GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, step);
                 viewport?.SelectStep(step?.Id);
@@ -136,6 +138,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     }
                 }
 
+                EditorWindow previous = previousWindows.FirstOrDefault(window =>
+                    ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(sourceChapter));
+                ChaptersOverlay chapters = previous?.overlayCanvas.overlays.OfType<ChaptersOverlay>().FirstOrDefault();
+                SaveData chaptersLayout = chapters == null ? null : new SaveData(chapters);
                 viewport?.Capture();
                 if (!Open(chapter))
                 {
@@ -147,7 +153,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 viewport = opened != null ? ChapterViewport.Attach(opened, chapter.Id, OnNativeStepSelected) : null;
                 if (opened != null)
                 {
-                    ChapterNavigationView.Attach(opened);
+                    ChapterNavigationView.Attach(opened, chaptersLayout);
+                    ChapterCanvasMenu.Attach(opened);
                 }
                 foreach (EditorWindow window in previousWindows)
                 {

@@ -4,6 +4,9 @@ using System.Linq;
 using System.Reflection;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
+using UnityEditor.Overlays;
+using UnityEditor.Toolbars;
+using UnityEditor.UIElements;
 using UnityEngine.UIElements;
 using VRBuilder.Core.Behaviors;
 
@@ -15,6 +18,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChapterNavigationView
     {
         private const string LinksName = "vrbuilder-child-chapter-links";
+        private const string BreadcrumbsName = "vrbuilder-chapter-breadcrumbs";
+        private const string ChaptersToggleName = "vrbuilder-chapters-toggle";
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         private static readonly Assembly Toolkit = typeof(IGraphWindow).Assembly;
         // GTK has no public API for adding controls to its node views.
@@ -31,7 +36,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             this.window = window;
         }
 
-        internal static void Attach(EditorWindow window)
+        internal static void Attach(EditorWindow window, SaveData chaptersLayout = null)
         {
             VisualElement root = window.rootVisualElement;
             root.schedule.Execute(() =>
@@ -42,8 +47,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     return;
                 }
 
-                window.overlayCanvas.Add(new ChaptersOverlay());
-                root.schedule.Execute(() => RefreshWindowControls(window)).Every(150);
+                ChaptersOverlay chapters = new ChaptersOverlay();
+                window.overlayCanvas.Add(chapters);
+                if (chaptersLayout != null)
+                {
+                    window.overlayCanvas.RestoreOverlay(chapters, chaptersLayout);
+                }
+                root.schedule.Execute(() => RefreshWindowControls(window, chapters)).Every(150);
                 if (NativeNodeModel != null && NativeUserNode != null)
                 {
                     ChapterNavigationView navigation = new ChapterNavigationView(window);
@@ -53,9 +63,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             });
         }
 
-        private static void RefreshWindowControls(EditorWindow window)
+        private static void RefreshWindowControls(EditorWindow window, ChaptersOverlay chapters)
         {
-            if (window == null || (window as IGraphWindow)?.Graph is not ChapterPreviewGraph)
+            if (window == null || (window as IGraphWindow)?.Graph is not ChapterPreviewGraph graph)
             {
                 return;
             }
@@ -68,7 +78,77 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             {
                 nativeSave.style.display = DisplayStyle.None;
             }
+            RefreshChaptersToggle(window, chapters);
+            RefreshBreadcrumbs(window, graph);
             RefreshInspectorDescription(window);
+        }
+
+        private static void RefreshChaptersToggle(EditorWindow window, ChaptersOverlay chapters)
+        {
+            if (!window.TryGetOverlay("gtf-panel-toggles-toolbar", out Overlay panels) ||
+                panels.rootVisualElement.Q<OverlayToolbar>() is not OverlayToolbar toolbar ||
+                toolbar.Q(ChaptersToggleName) != null)
+            {
+                return;
+            }
+
+            EditorToolbarToggle toggle = new EditorToolbarToggle("Chapters") { name = ChaptersToggleName, tooltip = "Chapters" };
+            toggle.RegisterValueChangedCallback(evt => chapters.displayed = evt.newValue);
+            toggle.RegisterCallback<AttachToPanelEvent>(_ =>
+            {
+                chapters.displayedChanged += toggle.SetValueWithoutNotify;
+                toggle.SetValueWithoutNotify(chapters.displayed);
+            });
+            toggle.RegisterCallback<DetachFromPanelEvent>(_ => chapters.displayedChanged -= toggle.SetValueWithoutNotify);
+            toolbar.Add(toggle);
+        }
+
+        private static void RefreshBreadcrumbs(EditorWindow window, ChapterPreviewGraph graph)
+        {
+            if (graph.GetActiveChapter() is not IChapter chapter ||
+                !window.TryGetOverlay("gtf-breadcrumbs", out Overlay navigation))
+            {
+                return;
+            }
+
+            ToolbarBreadcrumbs breadcrumbs = navigation.rootVisualElement.Q<ToolbarBreadcrumbs>(BreadcrumbsName);
+            if (breadcrumbs == null)
+            {
+                // Unity supplies the original breadcrumb from the generated graph asset name.
+                ToolbarBreadcrumbs native = navigation.rootVisualElement.Q<ToolbarBreadcrumbs>();
+                if (native == null)
+                {
+                    return;
+                }
+
+                breadcrumbs = new ToolbarBreadcrumbs { name = BreadcrumbsName };
+                VisualElement parent = native.parent;
+                parent.Insert(parent.IndexOf(native), breadcrumbs);
+                native.RemoveFromHierarchy();
+            }
+
+            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            IChapter[] route = ChapterNavigationToolbar.ResolveChapterRoute(process, chapter.Id) ?? new[] { chapter };
+            var path = route.Select(item => (item.Id, Label: string.IsNullOrEmpty(item.Data.Name) ? "Unnamed chapter" : item.Data.Name))
+                .ToArray();
+            if (breadcrumbs.userData is ValueTuple<IProcess, (Guid, string)[]> previous &&
+                ReferenceEquals(process, previous.Item1) && path.SequenceEqual(previous.Item2))
+            {
+                return;
+            }
+
+            breadcrumbs.Clear();
+            breadcrumbs.userData = (process, path);
+            foreach ((Guid id, string label) in path)
+            {
+                breadcrumbs.PushItem(label, () =>
+                {
+                    if (id != graph.GetActiveChapter()?.Id)
+                    {
+                        ChapterNavigationToolbar.RequestChapter(graph, process, id);
+                    }
+                });
+            }
         }
 
         private static void RefreshInspectorDescription(EditorWindow window)
@@ -84,7 +164,21 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             IStep step = GlobalEditorHandler.GetCurrentStep();
             VisualElement root = inspector.rootVisualElement;
             TextField field = root.Q<TextField>(fieldName);
-            if (chapter == null || step == null || !chapter.Data.Steps.Contains(step))
+            TextField nameField = root.Query<TextField>().Where(candidate => candidate.label == "Step name").First();
+            Label nameLabel = root.Query<Label>().Where(label => label.text == "Step name").First();
+            VisualElement nameRow = nameField ?? (VisualElement)nameLabel?.GetFirstAncestorOfType<TextField>();
+            if (nameRow != null)
+            {
+                nameRow = nameRow.GetFirstAncestorOfType<PropertyField>() ?? nameRow;
+            }
+            else if (nameLabel != null)
+            {
+                nameRow = nameLabel.GetFirstAncestorOfType<PropertyField>() ?? nameLabel.parent;
+            }
+
+            ScrollView inspectorContent = root.Q<ScrollView>(className: "model-inspector-view__container");
+            VisualElement content = nameRow?.parent ?? inspectorContent?.contentContainer;
+            if (chapter == null || step == null || !chapter.Data.Steps.Contains(step) || content == null)
             {
                 field?.RemoveFromHierarchy();
                 return;
@@ -94,7 +188,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             {
                 field = new TextField("Step description") { name = fieldName, isReadOnly = true, multiline = true };
                 field.style.whiteSpace = WhiteSpace.Normal;
-                root.Add(field);
+            }
+            int position = nameRow == null ? content.childCount : content.IndexOf(nameRow) + 1;
+            if (field.parent != content || (nameRow != null && content.IndexOf(field) != position))
+            {
+                field.RemoveFromHierarchy();
+                content.Insert(nameRow == null ? content.childCount : content.IndexOf(nameRow) + 1, field);
             }
             field.SetValueWithoutNotify(step.Data.Description ?? string.Empty);
         }
