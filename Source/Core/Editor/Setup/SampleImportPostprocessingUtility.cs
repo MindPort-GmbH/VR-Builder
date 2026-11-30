@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEditor.Localization.Plugins.XLIFF.V12;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor.Setup
 {
@@ -82,28 +83,40 @@ namespace VRBuilder.Core.Editor.Setup
             try
             {
                 // Resolve paths.
-                string sourceJsonPath = NormalizeAssetPath(Path.Combine(packageProcessRoot, processFileName));
+                string sourceRootPath = NormalizeAssetPath(Path.Combine(packageProcessRoot, processFileName));
                 string destinationFolder = NormalizeAssetPath(packageProcessDestination);
-                string destinationJsonPath = NormalizeAssetPath(Path.Combine(destinationFolder, processFileName));
 
                 // Validate source exists.
-                if (!File.Exists(sourceJsonPath))
+                if (!File.Exists(sourceRootPath))
                 {
-                    UnityEngine.Debug.LogError($"[VR Builder - Sample Import] '{processFileName}' not found at '{sourceJsonPath}'.");
+                    UnityEngine.Debug.LogError($"[VR Builder - Sample Import] '{processFileName}' not found at '{sourceRootPath}'.");
                     return false;
                 }
 
-                bool copied = TryCopyOverrideFile(sourceJsonPath, destinationJsonPath, out string copyError);
-                if (!copied)
+                List<string> fileNames = GetProcessFileNamesToCopy(processFileName, sourceRootPath, packageProcessRoot, out string copyError);
+                if (fileNames == null)
                 {
-                    UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Copy failed from '{sourceJsonPath}' to '{destinationJsonPath}' copyError {copyError}.");
+                    UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Cannot copy process '{processFileName}': {copyError}");
                     return false;
                 }
 
-                AssetDatabase.ImportAsset(destinationJsonPath, ImportAssetOptions.ForceUpdate);
+                foreach (string fileName in fileNames)
+                {
+                    string sourcePath = NormalizeAssetPath(Path.Combine(packageProcessRoot, fileName));
+                    string destinationPath = NormalizeAssetPath(Path.Combine(destinationFolder, fileName));
+
+                    if (!TryCopyOverrideFile(sourcePath, destinationPath, out string error))
+                    {
+                        UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Copy failed from '{sourcePath}' to '{destinationPath}' copyError {error}.");
+                        return false;
+                    }
+
+                    AssetDatabase.ImportAsset(destinationPath, ImportAssetOptions.ForceUpdate);
+                }
+
                 AssetDatabase.SaveAssets();
 
-                UnityEngine.Debug.Log($"[VR Builder - Sample Import] Copied process file to '{destinationJsonPath}'.");
+                UnityEngine.Debug.Log($"[VR Builder - Sample Import] Copied {fileNames.Count} process file(s) to '{destinationFolder}'.");
                 return true;
             }
             catch (Exception ex)
@@ -111,6 +124,44 @@ namespace VRBuilder.Core.Editor.Setup
                 UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Exception while copying process file: {ex}");
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Returns the process files to copy. V4 JSON processes stay a single file; a V5 YAML root brings its layout
+        /// and the parts listed by the root. User files, backups and non-text files are never copied.
+        /// </summary>
+        private static List<string> GetProcessFileNamesToCopy(string rootFileName, string sourceRootPath, string packageProcessRoot, out string error)
+        {
+            error = null;
+
+            if (rootFileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                return new List<string> { rootFileName };
+            }
+
+            byte[] rootBytes = File.ReadAllBytes(sourceRootPath);
+            List<string> fileNames = PefProcessFileNames.SampleCopyFileNames(
+                rootFileName,
+                rootBytes,
+                name => File.Exists(NormalizeAssetPath(Path.Combine(packageProcessRoot, name))),
+                out error);
+
+            if (fileNames == null)
+            {
+                return null;
+            }
+
+            foreach (string fileName in fileNames)
+            {
+                if (!fileName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) &&
+                    !fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = $"Process file '{fileName}' is not a text file.";
+                    return null;
+                }
+            }
+
+            return fileNames;
         }
 
         /// <summary>

@@ -11,6 +11,7 @@ using VRBuilder.Core.Editor.UI.GraphView.Windows;
 using VRBuilder.Core.Editor.UI.ProjectSettings;
 using VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows;
 using VRBuilder.Core.Editor.UI.Windows;
+using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor
 {
@@ -249,7 +250,7 @@ namespace VRBuilder.Core.Editor
                 return;
             }
 
-            string processName = System.IO.Path.GetFileNameWithoutExtension(processPath);
+            string processName = PefProcessFileNames.ProcessNameOf(processPath);
 
             IProcess currentProcess = GetCurrentProcess();
             if (currentProcess?.Data?.Name == processName)
