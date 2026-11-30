@@ -1,8 +1,7 @@
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEditor.Toolbars;
-
-using VRBuilder.Core.Editor.ProcessAssets;
+using UnityEngine.UIElements;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
@@ -12,34 +11,42 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     [GraphToolbarElement("VRBuilder/SaveProcess", typeof(ChapterPreviewGraph))]
     internal sealed class SaveProcessToolbar : EditorToolbarButton, IAccessContainerWindow
     {
-        private const string DialogTitle = "VR Builder Process Editor";
-
         public EditorWindow containerWindow { get; set; }
 
         public SaveProcessToolbar()
         {
             text = "Save Process";
-            tooltip = "Save applied changes to the VR Builder process file.";
+            tooltip = "Apply canvas changes and save the VR Builder process file.";
             clicked += SaveProcess;
+            RegisterCallback<AttachToPanelEvent>(OnAttachToPanel);
+        }
+
+        private void OnAttachToPanel(AttachToPanelEvent evt)
+        {
+            // Wait until Unity adds the overlay's native and VR Builder controls.
+            schedule.Execute(HideNativeSaveButton);
+        }
+
+        private void HideNativeSaveButton()
+        {
+            if (containerWindow is not IGraphWindow { Graph: ChapterPreviewGraph })
+            {
+                return;
+            }
+
+            // shortcut: Unity's internal SaveButton type can change, recheck the toolbar after a Unity upgrade.
+            VisualElement nativeSave = containerWindow.rootVisualElement.Query<VisualElement>()
+                .Where(element => element.GetType().FullName == "Unity.GraphToolkit.Editor.SaveButton").First();
+            if (nativeSave != null)
+            {
+                nativeSave.style.display = DisplayStyle.None;
+            }
         }
 
         private void SaveProcess()
         {
-            if (EditorApplication.isPlayingOrWillChangePlaymode)
-            {
-                EditorUtility.DisplayDialog(DialogTitle, "Exit Play Mode before saving the process.", "OK");
-                return;
-            }
-
             ChapterPreviewGraph graph = (containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph;
-            IProcess process = GlobalEditorHandler.GetCurrentProcess();
-            if (graph?.GetActiveChapter() == null || process == null)
-            {
-                EditorUtility.DisplayDialog(DialogTitle, "Open this chapter with the experimental Process Editor to save its process.", "OK");
-                return;
-            }
-
-            ProcessFileChangePrompt.SaveInteractively(process);
+            ProcessGraphCommands.Save(graph, graph?.GetActiveChapter());
         }
     }
 }

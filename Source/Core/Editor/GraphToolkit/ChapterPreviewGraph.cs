@@ -16,6 +16,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal const string Extension = "vrbchapterpreview";
         [SerializeField] private string chapterId;
 
+        internal bool ModelOnlyEdits { get; set; }
+
         internal Guid ChapterId => Guid.TryParseExact(chapterId, "N", out Guid parsed) ? parsed : Guid.Empty;
 
         internal bool Displays(IChapter chapter) => chapter != null && chapterId == chapter.Id.ToString("N");

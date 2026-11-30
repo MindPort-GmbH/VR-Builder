@@ -74,7 +74,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             if (changes.Count == 0)
             {
-                message = "There are no connection changes to apply.";
+                message = null;
                 return null;
             }
 
@@ -100,7 +100,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     }
                 }
 
-                RebaseGraph(graph, chapter, changes, undo);
+                if (!graph.ModelOnlyEdits && graph.Displays(chapter))
+                {
+                    RebaseGraph(graph, chapter, changes, undo);
+                }
             }
         }
 

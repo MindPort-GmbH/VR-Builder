@@ -43,7 +43,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             if (moves.Count == 0 && previousEntry == nextEntry)
             {
-                message = "There are no layout changes to apply.";
+                message = null;
                 return null;
             }
 
@@ -52,7 +52,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             void SetPositions(bool undo)
             {
-                bool sameProjection = graph.Displays(chapter);
+                bool sameProjection = !graph.ModelOnlyEdits && graph.Displays(chapter);
                 ILookup<string, ChapterStepNode> projectedSteps = sameProjection
                     ? graph.GetNodes().OfType<ChapterStepNode>().ToLookup(node => node.StepId)
                     : null;
