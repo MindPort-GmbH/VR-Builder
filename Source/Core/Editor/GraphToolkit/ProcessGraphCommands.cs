@@ -59,7 +59,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             window.Repaint();
         }
 
-        internal static bool Save(ChapterPreviewGraph graph, IChapter chapter)
+        internal static bool Save(ChapterPreviewGraph graph, IChapter chapter, bool onlyIfModified = false)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
@@ -74,11 +74,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return false;
             }
 
-            if (!ProcessFileChangePrompt.SaveInteractively(process, (out string message) =>
-                TrySaveCanvas(graph, chapter, () => ProcessAssetManager.TrySave(process), out message)))
+            if (!ProcessFileChangePrompt.SaveInteractively(process,
+                (out string message) => SaveProcess(onlyIfModified, out message),
+                overwrite: (out string message) => SaveProcess(false, out message)))
             {
                 return false;
             }
+
+            bool SaveProcess(bool checkForChanges, out string message) =>
+                TrySaveCanvas(graph, chapter, () => ProcessAssetManager.TrySave(process, onlyIfModified: checkForChanges), out message);
 
             bool graphSaved = true;
             void OnGraphSaveLog(string message, string stackTrace, LogType type)
