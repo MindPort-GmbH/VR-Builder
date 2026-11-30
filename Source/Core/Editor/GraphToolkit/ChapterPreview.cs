@@ -108,7 +108,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             ChapterPreviewGraph graph = PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph)
                 .OfType<ChapterPreviewGraph>().FirstOrDefault(candidate => candidate.Displays(chapter));
-            return SaveBeforeLeavingChapter(graph, chapter, ProcessGraphCommands.Save);
+            return SaveBeforeLeavingChapter(graph, chapter,
+                (preview, source) => ProcessGraphCommands.Save(preview, source, onlyIfModified: true));
         }
 
         internal static bool SaveBeforeLeavingChapter(ChapterPreviewGraph graph, IChapter chapter, Func<ChapterPreviewGraph, IChapter, bool> save) =>

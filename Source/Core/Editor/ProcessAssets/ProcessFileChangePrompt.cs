@@ -42,13 +42,14 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        internal static bool SaveInteractively(IProcess process, SaveAttempt save, Func<int> chooseExternalChange = null)
+        internal static bool SaveInteractively(IProcess process, SaveAttempt save, Func<int> chooseExternalChange = null,
+            SaveAttempt overwrite = null)
         {
             try
             {
                 if (ProcessAssetManager.HasExternalFileChange())
                 {
-                    return Resolve(process, save, (chooseExternalChange ?? AskAboutExternalChange)());
+                    return Resolve(process, overwrite ?? save, (chooseExternalChange ?? AskAboutExternalChange)());
                 }
                 else
                 {
