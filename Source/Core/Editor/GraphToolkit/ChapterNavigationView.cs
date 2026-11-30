@@ -51,6 +51,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 window.overlayCanvas.Add(chapters);
                 if (chaptersLayout != null)
                 {
+                    // Unity hides the root during restore. Start hidden so restoring a visible panel
+                    // goes through the display setter and shows the root again.
+                    chapters.displayed = false;
                     window.overlayCanvas.RestoreOverlay(chapters, chaptersLayout);
                 }
                 root.schedule.Execute(() => RefreshWindowControls(window, chapters)).Every(150);
