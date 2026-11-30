@@ -21,11 +21,46 @@ namespace VRBuilder.Core.Editor.ProcessAssets
     {
         private static FileSystemWatcher watcher;
         private static Dictionary<string, byte[]> savedFileHashes = new Dictionary<string, byte[]>();
+        private static PefProcessStore pefStore;
+        private static IProcessSerializer pefStoreSerializer;
 
         /// <summary>
         /// Called when an external change to the process file is detected.
         /// </summary>
         public static event EventHandler ExternalFileChange;
+
+        /// <summary>
+        /// True when the configured editor serializer is the V5 pef YAML serializer.
+        /// </summary>
+        private static bool UsesPef
+        {
+            get
+            {
+                IProcessSerializer serializer = EditorConfigurator.Instance.Serializer;
+                return serializer is ProcessSerializerV5 || (serializer != null && serializer.FileFormat == "yaml");
+            }
+        }
+
+        /// <summary>
+        /// Returns the editor's store of V5 processes, bound to the configured serializer. It is kept between loads and saves so a
+        /// backup failure found during a load still blocks the next save.
+        /// </summary>
+        private static PefProcessStore GetPefStore()
+        {
+            IProcessSerializer serializer = EditorConfigurator.Instance.Serializer;
+            if (pefStore == null || pefStoreSerializer != serializer)
+            {
+                pefStore = new PefProcessStore(
+                    serializer,
+                    new PefFileSystem(),
+                    (title, message) => EditorUtility.DisplayDialog(title, message, "Yes", "No"),
+                    message => UnityEngine.Debug.LogWarning(message),
+                    message => UnityEngine.Debug.LogError(message));
+                pefStoreSerializer = serializer;
+            }
+
+            return pefStore;
+        }
 
         /// <summary>
         /// Deletes the process with <paramref name="processName"/>.
@@ -103,6 +138,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
             try
             {
+                if (UsesPef)
+                {
+                    GetPefStore().Save(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name), process);
+                    return;
+                }
+
                 IDictionary<string, byte[]> assetData = EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
                 List<string> filesToDelete = new List<string>();
                 string processDirectory = ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name);
@@ -227,6 +268,11 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// <param name="processName">The name of the process to load or <seealso cref="string.Empty"/> if the scene dos not contain a process.</param>
         public static IProcess Load(string processName)
         {
+            if (UsesPef)
+            {
+                return LoadPefProcess(processName);
+            }
+
             if (ProcessAssetUtils.DoesProcessAssetExist(processName))
             {
                 string manifestPath = $"{ProcessAssetUtils.GetProcessAssetDirectory(processName)}/{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
@@ -257,6 +303,87 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 savedFileHashes.Clear();
             }
             return null;
+        }
+
+        /// <summary>
+        /// Loads a process through the V5 store. When the YAML root is missing or unusable, the JSON file is loaded through the V4
+        /// serializer as before; the JSON hint is logged here, the store never mentions JSON in its own diagnostics.
+        /// </summary>
+        private static IProcess LoadPefProcess(string processName)
+        {
+            string processDirectory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
+            PefLoadOutcome outcome;
+
+            try
+            {
+                outcome = GetPefStore().TryLoad(processDirectory, processName, writeBackups: true);
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogError(exception);
+                DisposeWatcher();
+                savedFileHashes.Clear();
+                return null;
+            }
+
+            if (outcome.Process != null)
+            {
+                savedFileHashes = GetFileHashes(processDirectory);
+                SetupWatcher(processName);
+                return outcome.Process;
+            }
+
+            string jsonPath = $"{processDirectory}/{processName}.json";
+            if (File.Exists(jsonPath) == false)
+            {
+                DisposeWatcher();
+                savedFileHashes.Clear();
+                return null;
+            }
+
+            UnityEngine.Debug.LogWarning($"The process '{processName}' has no usable YAML root. Loading its JSON file '{jsonPath}' as a fallback; a later save writes the YAML format.");
+
+            IProcess fallback;
+            try
+            {
+                fallback = LoadJsonProcess(processName, processDirectory, new NewtonsoftJsonProcessSerializerV4());
+            }
+            catch (Exception exception)
+            {
+                UnityEngine.Debug.LogError($"Failed to load the process '{processName}' from '{jsonPath}' because of: \n{exception.Message}");
+                UnityEngine.Debug.LogError(exception);
+                DisposeWatcher();
+                savedFileHashes.Clear();
+                return null;
+            }
+
+            if (fallback == null)
+            {
+                DisposeWatcher();
+                savedFileHashes.Clear();
+                return null;
+            }
+
+            GetPefStore().AdoptFallback(fallback, outcome.BackupFailed);
+            savedFileHashes = GetFileHashes(processDirectory);
+            SetupWatcher(processName);
+            return fallback;
+        }
+
+        /// <summary>
+        /// Loads the JSON process of a stored path through its manifest and asset strategy, as before the YAML format.
+        /// </summary>
+        private static IProcess LoadJsonProcess(string processName, string processDirectory, IProcessSerializer serializer)
+        {
+            string manifestPath = $"{processDirectory}/{BaseRuntimeConfiguration.ManifestFileName}.json";
+            IProcessAssetManifest manifest = CreateProcessManifest(processName, manifestPath, serializer);
+            IProcessAssetStrategy assetStrategy = ReflectionUtils.CreateInstanceOfType(ReflectionUtils.GetConcreteImplementationsOf<IProcessAssetStrategy>().FirstOrDefault(type => type.FullName == manifest.AssetStrategyTypeName)) as IProcessAssetStrategy;
+            List<byte[]> additionalData = LoadAdditionalDataFromManifest(processName, manifest, serializer);
+
+            string processAssetPath = $"{processDirectory}/{processName}.json";
+            byte[] processData = File.ReadAllBytes(processAssetPath);
+
+            return assetStrategy.GetProcessFromSerializedData(processData, additionalData, serializer);
         }
 
         /// <summary>
@@ -304,11 +431,16 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// <returns></returns>
         private static IProcessAssetManifest CreateProcessManifest(string processName, string manifestPath)
         {
+            return CreateProcessManifest(processName, manifestPath, EditorConfigurator.Instance.Serializer);
+        }
+
+        private static IProcessAssetManifest CreateProcessManifest(string processName, string manifestPath, IProcessSerializer serializer)
+        {
             IProcessAssetManifest manifest;
             if (File.Exists(manifestPath))
             {
                 byte[] manifestData = File.ReadAllBytes(manifestPath);
-                manifest = EditorConfigurator.Instance.Serializer.ManifestFromByteArray(manifestData);
+                manifest = serializer.ManifestFromByteArray(manifestData);
             }
             else
             {
@@ -331,10 +463,15 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// <returns>A list of byte arrays representing additional data.</returns>
         private static List<byte[]> LoadAdditionalDataFromManifest(string processName, IProcessAssetManifest manifest)
         {
+            return LoadAdditionalDataFromManifest(processName, manifest, EditorConfigurator.Instance.Serializer);
+        }
+
+        private static List<byte[]> LoadAdditionalDataFromManifest(string processName, IProcessAssetManifest manifest, IProcessSerializer serializer)
+        {
             List<byte[]> additionalData = new List<byte[]>();
             foreach (string fileName in manifest.AdditionalFileNames)
             {
-                string path = $"{ProcessAssetUtils.GetProcessAssetDirectory(processName)}/{fileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
+                string path = $"{ProcessAssetUtils.GetProcessAssetDirectory(processName)}/{fileName}.{serializer.FileFormat}";
 
                 if (File.Exists(path))
                 {

@@ -1,10 +1,12 @@
 // Copyright (c) 2026 MindPort GmbH
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
 using VRBuilder.Core.Editor.Configuration;
+using VRBuilder.Core.Serialization;
 
 namespace VRBuilder.Core.Editor.ProcessAssets
 {
@@ -14,10 +16,27 @@ namespace VRBuilder.Core.Editor.ProcessAssets
     public static class ProcessAssetUtils
     {
         /// <summary>
+        /// True when the configured editor serializer is the V5 pef YAML serializer.
+        /// </summary>
+        private static bool UsesPef
+        {
+            get
+            {
+                IProcessSerializer serializer = EditorConfigurator.Instance.Serializer;
+                return serializer is ProcessSerializerV5 || (serializer != null && serializer.FileFormat == "yaml");
+            }
+        }
+
+        /// <summary>
         /// Extracts the file name from the <paramref name="processPath"/>. Works with both relative and full paths.
         /// </summary>
         public static string GetProcessNameFromPath(string processPath)
         {
+            if (UsesPef)
+            {
+                return PefProcessFileNames.ProcessNameOf(processPath);
+            }
+
             return Path.GetFileNameWithoutExtension(processPath);
         }
 
@@ -26,7 +45,14 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public static string GetProcessAssetPath(string processName)
         {
-            return $"{GetProcessAssetDirectory(processName)}/{processName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
+            string processDirectory = GetProcessAssetDirectory(processName);
+
+            if (UsesPef)
+            {
+                return $"{processDirectory}/{PefProcessFileNames.StoredFileNameIn(processDirectory, processName, File.Exists)}";
+            }
+
+            return $"{processDirectory}/{processName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
         }
 
         /// <summary>
@@ -34,7 +60,15 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public static string GetProcessStreamingAssetPath(string processName)
         {
-            return $"{GetProcessStreamingAssetsSubdirectory(processName)}/{processName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
+            string subdirectory = GetProcessStreamingAssetsSubdirectory(processName);
+
+            if (UsesPef)
+            {
+                Func<string, bool> exists = relativePath => File.Exists(Path.Combine(Application.streamingAssetsPath, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+                return $"{subdirectory}/{PefProcessFileNames.StoredFileNameIn(subdirectory, processName, exists)}";
+            }
+
+            return $"{subdirectory}/{processName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
         }
 
         /// <summary>
@@ -46,6 +80,14 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             string processFolderPath = Path.Combine(Application.streamingAssetsPath, EditorConfigurator.Instance.ProcessStreamingAssetsSubdirectory).Replace('/', Path.DirectorySeparatorChar);
 
             FileInfo file = new FileInfo(filePath);
+
+            if (UsesPef)
+            {
+                return
+                    file.Directory?.Parent != null
+                    && new DirectoryInfo(processFolderPath).FullName == file.Directory.Parent.FullName
+                    && PefProcessFileNames.NamesProcess(assetPath, file.Directory.Name);
+            }
 
             return
                 file.Directory?.Parent != null
@@ -59,6 +101,15 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         public static IEnumerable<string> GetAllProcesses()
         {
             DirectoryInfo processesDirectory = new DirectoryInfo($"{Application.streamingAssetsPath}/{EditorConfigurator.Instance.ProcessStreamingAssetsSubdirectory}");
+
+            if (UsesPef)
+            {
+                return processesDirectory.GetDirectories()
+                    .Where(directory => PefProcessFileNames.ProcessExists(directory.FullName, directory.Name, File.Exists))
+                    .Select(directory => directory.Name)
+                    .ToList();
+            }
+
             return processesDirectory.GetDirectories()
                 .Select(directory => directory.Name)
                 .Where(processName => File.Exists(GetProcessAssetPath(processName)))
@@ -125,6 +176,11 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public static bool DoesProcessAssetExist(string processName)
         {
+            if (UsesPef)
+            {
+                return PefProcessFileNames.ProcessExists(GetProcessAssetDirectory(processName), processName, File.Exists);
+            }
+
             return File.Exists(GetProcessAssetPath(processName));
         }
 
