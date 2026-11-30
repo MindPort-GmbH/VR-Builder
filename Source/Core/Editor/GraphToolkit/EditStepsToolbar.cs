@@ -5,6 +5,7 @@ using UnityEditor;
 using UnityEditor.Toolbars;
 using UnityEngine;
 using VRBuilder.Core.Behaviors;
+using VRBuilder.Core.Editor.UI.GraphView;
 using VRBuilder.Core.Editor.UndoRedo;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
@@ -20,7 +21,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         public EditStepsToolbar()
         {
             text = "Steps";
-            tooltip = "Add or remove Steps in the current chapter.";
+            tooltip = "Search the process or edit Steps in the current chapter.";
             clicked += ShowStepsMenu;
         }
 
@@ -36,6 +37,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return;
             }
 
+            menu.AddItem(new GUIContent("Search Process…"), false, ProcessStepSearchProvider.Show);
+            menu.AddSeparator(string.Empty);
             menu.AddItem(new GUIContent("Add Step"), false,
                 () => ProcessGraphCommands.Apply(containerWindow, ChapterStepEditing.CreateAddCommand));
             foreach (var type in StepPresentations.CreatableSpecialTypes())

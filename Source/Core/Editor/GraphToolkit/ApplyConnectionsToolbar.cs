@@ -7,7 +7,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     /// <summary>
     /// Commits the entry and standard Step wiring of the active Graph Toolkit chapter to the process.
     /// </summary>
-    [GraphToolbarElement("VRBuilder/ApplyConnections", typeof(ChapterPreviewGraph))]
     internal sealed class ApplyConnectionsToolbar : EditorToolbarButton, IAccessContainerWindow
     {
         public EditorWindow containerWindow { get; set; }

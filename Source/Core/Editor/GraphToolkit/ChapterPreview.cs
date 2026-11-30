@@ -108,40 +108,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             ChapterPreviewGraph graph = PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph)
                 .OfType<ChapterPreviewGraph>().FirstOrDefault(candidate => candidate.Displays(chapter));
-            if (graph == null || EditorApplication.isPlayingOrWillChangePlaymode)
-            {
-                return true;
-            }
-
-            if (!ProcessGraphCommands.Save(graph, chapter))
-            {
-                return false;
-            }
-
-            try
-            {
-                GraphDatabase.SaveGraph(graph);
-                return true;
-            }
-            catch (Exception exception)
-            {
-                UnityEngine.Debug.LogException(exception);
-                EditorUtility.DisplayDialog("VR Builder Process Editor",
-                    "The graph cache could not be saved. See the Console for details.", "OK");
-                return false;
-            }
+            return SaveBeforeLeavingChapter(graph, chapter, ProcessGraphCommands.Save);
         }
 
-        internal static bool ConfirmLeavingChapter(ChapterPreviewGraph graph, IChapter chapter, Func<int> choose, Func<bool> save)
-        {
-            if (graph == null || !graph.HasUnappliedChanges(chapter))
-            {
-                return true;
-            }
+        internal static bool SaveBeforeLeavingChapter(ChapterPreviewGraph graph, IChapter chapter, Func<ChapterPreviewGraph, IChapter, bool> save) =>
+            graph == null || EditorApplication.isPlayingOrWillChangePlaymode || save(graph, chapter);
 
-            int decision = choose();
-            return decision == 2 || (decision == 0 && save());
-        }
         bool IGraphToolkitProcessView.Open(IChapter chapter)
         {
             try
@@ -193,15 +165,23 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         void IGraphToolkitProcessView.RefreshStep(IChapter chapter, IStep step)
         {
-            foreach (EditorWindow window in PreviewWindows())
+            if (step == null)
             {
-                var graph = (ChapterPreviewGraph)((IGraphWindow)window).Graph;
-                if (graph.Displays(chapter) && step != null)
+                return;
+            }
+
+            foreach (var windows in PreviewWindows().GroupBy(window => (ChapterPreviewGraph)((IGraphWindow)window).Graph))
+            {
+                if (windows.Key.Displays(chapter) && windows.Key.FindStepNode(step.Id) is ChapterStepNode node)
                 {
-                    graph.FindStepNode(step.Id)?.RefreshPresentation(step);
-                    window.Repaint();
+                    ChapterViewport.UpdateGraph(windows, () => node.RefreshPresentation(step));
                 }
             }
+        }
+
+        internal static void UpdateGraph(ChapterPreviewGraph graph, Action edit)
+        {
+            ChapterViewport.UpdateGraph(PreviewWindows().Where(window => ((IGraphWindow)window).Graph == graph), edit);
         }
 
         internal static void Reload(ChapterPreviewGraph graph, IChapter chapter)

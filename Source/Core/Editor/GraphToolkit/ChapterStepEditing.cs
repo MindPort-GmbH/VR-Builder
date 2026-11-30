@@ -54,13 +54,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 chapter.Data.Steps.Add(step);
                 if (graph.Displays(chapter))
                 {
-                    graph.AddStepNode(step);
+                    ChapterPreview.UpdateGraph(graph, () => graph.AddStepNode(step));
                 }
             }, () =>
             {
                 ClearSelection(chapter, step);
                 chapter.Data.Steps.Remove(step);
-                RemoveNode(graph, chapter, step);
+                ChapterPreview.UpdateGraph(graph, () => RemoveNode(graph, chapter, step));
             });
         }
 
@@ -124,8 +124,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 }
 
                 chapter.Data.Steps.Remove(step);
-                RemoveNode(graph, chapter, step);
-                SynchronizePreview(false);
+                ChapterPreview.UpdateGraph(graph, () =>
+                {
+                    RemoveNode(graph, chapter, step);
+                    SynchronizePreview(false);
+                });
             }
 
             void RestoreStep()
@@ -153,7 +156,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     }
                 }
 
-                SynchronizePreview(true);
+                ChapterPreview.UpdateGraph(graph, () => SynchronizePreview(true));
             }
 
             void SynchronizePreview(bool restore)

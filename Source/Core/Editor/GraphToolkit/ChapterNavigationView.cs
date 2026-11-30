@@ -9,6 +9,7 @@ using UnityEditor.Toolbars;
 using UnityEditor.UIElements;
 using UnityEngine.UIElements;
 using VRBuilder.Core.Behaviors;
+using VRBuilder.Core.Editor.UndoRedo;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
@@ -189,8 +190,40 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             if (field == null)
             {
-                field = new TextField("Step description") { name = fieldName, isReadOnly = true, multiline = true };
+                field = new TextField("Step description") { name = fieldName, isDelayed = true, multiline = true };
                 field.style.whiteSpace = WhiteSpace.Normal;
+                field.RegisterValueChangedCallback(evt =>
+                {
+                    if (EditorApplication.isPlayingOrWillChangePlaymode || field.userData is not IStep editedStep ||
+                        GlobalEditorHandler.GetCurrentStep() != editedStep ||
+                        GlobalEditorHandler.GetCurrentChapter() is not IChapter editedChapter ||
+                        !editedChapter.Data.Steps.Contains(editedStep))
+                    {
+                        return;
+                    }
+
+                    string previous = editedStep.Data.Description;
+                    string description = evt.newValue;
+                    if (description != (previous ?? string.Empty))
+                    {
+                        RevertableChangesHandler.Do(new ProcessCommand(
+                            () => SetDescription(description),
+                            () => SetDescription(previous)));
+                    }
+
+                    void SetDescription(string value)
+                    {
+                        editedStep.Data.Description = value;
+                        if (GlobalEditorHandler.GetCurrentStep() == editedStep)
+                        {
+                            GlobalEditorHandler.CurrentStepModified(editedStep);
+                        }
+                        else if (GlobalEditorHandler.GetCurrentChapter() == editedChapter)
+                        {
+                            ProcessEditorMode.GraphToolkit.RefreshStep(editedChapter, editedStep);
+                        }
+                    }
+                });
             }
             int position = nameRow == null ? content.childCount : content.IndexOf(nameRow) + 1;
             if (field.parent != content || (nameRow != null && content.IndexOf(field) != position))
@@ -198,7 +231,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 field.RemoveFromHierarchy();
                 content.Insert(nameRow == null ? content.childCount : content.IndexOf(nameRow) + 1, field);
             }
-            field.SetValueWithoutNotify(step.Data.Description ?? string.Empty);
+            field.SetEnabled(!EditorApplication.isPlayingOrWillChangePlaymode);
+            string currentDescription = step.Data.Description ?? string.Empty;
+            if (field.userData != step || field.value != currentDescription)
+            {
+                field.SetValueWithoutNotify(currentDescription);
+                field.userData = step;
+            }
         }
 
         private void UpdateNodeLinks()

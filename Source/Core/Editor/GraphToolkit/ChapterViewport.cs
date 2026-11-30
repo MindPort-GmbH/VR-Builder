@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Unity.GraphToolkit.Editor;
@@ -44,6 +45,42 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             // Unity frames the canvas during its initial layout. Restore after that pass.
             window.rootVisualElement.schedule.Execute(viewport.Initialize).ExecuteLater(100);
             return viewport;
+        }
+
+        internal static void UpdateGraph(IEnumerable<EditorWindow> windows, Action edit)
+        {
+            object[] states = windows.Select(GetGraphState).Where(state => state != null).Distinct().ToArray();
+            object model = states.Length > 0 ? Native.StateGraphModel?.GetValue(states[0]) : null;
+            if (model == null || Native.MarkUpdated == null)
+            {
+                edit();
+                return;
+            }
+
+            // Graph Toolkit records model changes inside this scope. The canvas observes its state updater.
+            using IDisposable changes = Native.GraphChangeScope.GetValue(model) as IDisposable;
+            edit();
+            if (changes == null)
+            {
+                return;
+            }
+
+            object description = Native.ChangeDescription.GetValue(changes);
+            foreach (object state in states)
+            {
+                using IDisposable update = Native.StateUpdateScope.GetValue(state) as IDisposable;
+                if (update != null)
+                {
+                    Native.MarkUpdated.Invoke(update, new[] { description });
+                }
+            }
+        }
+
+        private static object GetGraphState(EditorWindow window)
+        {
+            object graphView = Native?.View.GetValue(window);
+            object viewModel = graphView != null ? Native.ViewModel?.GetValue(graphView) : null;
+            return viewModel != null ? Native.GraphState?.GetValue(viewModel) : null;
         }
 
         private string Key => "VRBuilder.GraphToolkit.Viewport." + chapterId.ToString("N");
@@ -153,6 +190,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private sealed class Access
         {
             internal PropertyInfo View;
+            internal PropertyInfo ViewModel;
+            internal PropertyInfo GraphState;
+            internal PropertyInfo StateGraphModel;
+            internal PropertyInfo GraphChangeScope;
+            internal PropertyInfo ChangeDescription;
+            internal PropertyInfo StateUpdateScope;
+            internal MethodInfo MarkUpdated;
             internal PropertyInfo Pan;
             internal PropertyInfo Zoom;
             internal ConstructorInfo Reframe;
@@ -202,6 +246,18 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     Dispatch = dispatch,
                     DefaultDiagnostics = Activator.CreateInstance(dispatchParameters[1].ParameterType)
                 };
+
+                access.ViewModel = view.PropertyType.GetProperty("GraphViewModel", Instance);
+                access.GraphState = access.ViewModel?.PropertyType.GetProperty("GraphModelState", Instance);
+                access.StateGraphModel = access.GraphState?.PropertyType.GetProperty("GraphModel", Instance);
+                access.GraphChangeScope = access.StateGraphModel?.PropertyType.GetProperty("ChangeDescriptionScope", Instance);
+                access.ChangeDescription = access.GraphChangeScope?.PropertyType.GetProperty("ChangeDescription", Instance);
+                access.StateUpdateScope = access.GraphState?.PropertyType.GetProperty("UpdateScope", Instance);
+                if (access.ChangeDescription != null)
+                {
+                    access.MarkUpdated = access.StateUpdateScope?.PropertyType.GetMethod("MarkUpdated", Instance, null,
+                        new[] { access.ChangeDescription.PropertyType }, null);
+                }
 
                 access.ViewSelection = view.PropertyType.GetProperty("ViewSelection", Instance);
                 access.GetSelection = access.ViewSelection?.PropertyType.GetMethod("GetSelection", Instance);
