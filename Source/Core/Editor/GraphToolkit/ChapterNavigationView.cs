@@ -180,8 +180,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 nameRow = nameLabel.GetFirstAncestorOfType<PropertyField>() ?? nameLabel.parent;
             }
 
-            ScrollView inspectorContent = root.Q<ScrollView>(className: "model-inspector-view__container");
-            VisualElement content = nameRow?.parent ?? inspectorContent?.contentContainer;
+            VisualElement content = nameRow?.parent;
             if (chapter == null || step == null || !chapter.Data.Steps.Contains(step) || content == null)
             {
                 field?.RemoveFromHierarchy();
@@ -225,11 +224,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     }
                 });
             }
-            int position = nameRow == null ? content.childCount : content.IndexOf(nameRow) + 1;
-            if (field.parent != content || (nameRow != null && content.IndexOf(field) != position))
+            if (field.parent != content || content.IndexOf(field) != content.IndexOf(nameRow) + 1)
             {
                 field.RemoveFromHierarchy();
-                content.Insert(nameRow == null ? content.childCount : content.IndexOf(nameRow) + 1, field);
+                content.Insert(content.IndexOf(nameRow) + 1, field);
             }
             field.SetEnabled(!EditorApplication.isPlayingOrWillChangePlaymode);
             string currentDescription = step.Data.Description ?? string.Empty;
