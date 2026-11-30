@@ -232,8 +232,20 @@ namespace VRBuilder.Core.Editor
         /// </summary>
         public static void ChangeCurrentStep(IStep step)
         {
+            if (!ProcessEditorMode.UseGraphToolkit || !ProcessEditorMode.GraphToolkit.IsOpen)
+            {
+                strategy.HandleCurrentStepChanged(step);
+                return;
+            }
+
+            EditorWindow focusedWindow = EditorWindow.focusedWindow;
             strategy.HandleCurrentStepChanged(step);
-            if (strategy.CurrentChapter != null && ProcessEditorMode.UseGraphToolkit && ProcessEditorMode.GraphToolkit.IsOpen)
+            if (focusedWindow != null && EditorWindow.focusedWindow != focusedWindow)
+            {
+                focusedWindow.Focus();
+            }
+
+            if (strategy.CurrentChapter != null)
             {
                 ProcessEditorMode.GraphToolkit.RememberSelection(strategy.CurrentChapter, step);
             }

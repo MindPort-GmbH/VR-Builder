@@ -127,11 +127,13 @@ namespace VRBuilder.Core.Editor
                     return true;
                 }
 
-                if (!TryOpenGraphToolkit(processWindow.GetChapter() ?? CurrentProcess.Data.FirstChapter))
+                IChapter chapter = processWindow.GetChapter() ?? CurrentProcess.Data.FirstChapter;
+                if (!TryOpenGraphToolkit(chapter))
                 {
                     return false;
                 }
 
+                ProcessEditorMode.GraphToolkit.RememberSelection(chapter, CurrentStep);
                 CloseGraphViewForSwitch();
             }
             else if (ProcessEditorMode.GraphToolkit.IsOpen)
@@ -200,8 +202,7 @@ namespace VRBuilder.Core.Editor
             }
 
             CloseGraphViewForSwitch();
-            HandleCurrentStepChanged(step);
-            ProcessEditorMode.GraphToolkit.RememberSelection(chapter, step);
+            GlobalEditorHandler.ChangeCurrentStep(step);
             return true;
         }
 
