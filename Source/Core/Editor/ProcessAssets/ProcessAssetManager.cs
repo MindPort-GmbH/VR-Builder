@@ -10,6 +10,7 @@ using VRBuilder.Core.Configuration;
 using VRBuilder.Core.Editor.Configuration;
 using VRBuilder.Core.IO;
 using VRBuilder.Core.Serialization;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.Core.Utils;
 
 namespace VRBuilder.Core.Editor.ProcessAssets

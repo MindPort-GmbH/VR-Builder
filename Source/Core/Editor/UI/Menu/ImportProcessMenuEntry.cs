@@ -9,6 +9,7 @@ using System.Linq;
 using UnityEditor;
 using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Serialization;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.Core.Utils;
 
 namespace VRBuilder.Core.Editor.Menu

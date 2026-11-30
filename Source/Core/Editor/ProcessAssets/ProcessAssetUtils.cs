@@ -7,6 +7,7 @@ using System.Linq;
 using UnityEngine;
 using VRBuilder.Core.Editor.Configuration;
 using VRBuilder.Core.Serialization;
+using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor.ProcessAssets
 {
