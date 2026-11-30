@@ -5,6 +5,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using VRBuilder.BasicInteraction.Properties;
 using VRBuilder.Core.Properties;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.XRInteraction.Interactables;
 
 namespace VRBuilder.XRInteraction.Properties
@@ -13,6 +14,7 @@ namespace VRBuilder.XRInteraction.Properties
     /// XR implementation of <see cref="ISnappableProperty"/>.
     /// </summary>
     [RequireComponent(typeof(GrabbableProperty))]
+    [ProcessTypeKey("[VRB]Properties.Snappable")]
     public class SnappableProperty : LockableProperty, ISnappableProperty
     {
         [Header("Events")]

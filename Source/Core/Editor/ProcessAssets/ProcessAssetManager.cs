@@ -1,6 +1,4 @@
-// Copyright (c) 2013-2019 Innoactive GmbH
-// Licensed under the Apache License, Version 2.0
-// Modifications copyright (c) 2021-2026 MindPort GmbH
+// Copyright (c) 2026 MindPort GmbH
 
 using System;
 using System.Collections.Generic;
@@ -353,7 +351,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
 
         /// <summary>
-        /// Sets up a file system watcher to monitor changes to all files of type <see cref="EditorConfigurator.Instance.Serializer.FileFormat"/> 
+        /// Sets up a file system watcher to monitor changes to all files of type <see cref="EditorConfigurator.Instance.Serializer.FileFormat"/>
         /// in the specified process asset directory. If the path changes, we dispose the existing watcher and create a new one.
         /// </summary>
         /// <param name="processName">The name of the new process to be watched.</param>

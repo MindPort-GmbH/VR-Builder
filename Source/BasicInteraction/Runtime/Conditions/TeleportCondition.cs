@@ -8,6 +8,7 @@ using VRBuilder.Core;
 using VRBuilder.Core.Attributes;
 using VRBuilder.Core.Conditions;
 using VRBuilder.Core.SceneObjects;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.Core.Utils;
 
 namespace VRBuilder.BasicInteraction.Conditions
@@ -17,6 +18,7 @@ namespace VRBuilder.BasicInteraction.Conditions
     /// </summary>
     [DataContract(IsReference = true)]
     [HelpLink("https://mindport-gmbh.github.io/VR-Builder-Documentation/articles/core/teleport-condition.html?utm_source=unity_editor&utm_medium=referral&utm_campaign=from_unity&utm_id=from_unity")]
+    [ProcessTypeKey("[VRB]Conditions.Teleport")]
     public class TeleportCondition : Condition<TeleportCondition.EntityData>
     {
         [DisplayName("Teleport")]

@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor.ProcessAssets
 {
