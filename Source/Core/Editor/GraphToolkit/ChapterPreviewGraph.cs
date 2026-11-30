@@ -20,6 +20,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal Guid ChapterId => Guid.TryParseExact(chapterId, "N", out Guid parsed) ? parsed : Guid.Empty;
 
+        public override void OnEnable()
+        {
+            ChapterCanvasMenu.DisableNativeNodeLibrary(this);
+        }
+
         internal bool Displays(IChapter chapter) => chapter != null && chapterId == chapter.Id.ToString("N");
 
         internal IChapter GetActiveChapter()
@@ -132,6 +137,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             chapterId = chapter.Id.ToString("N");
             foreach (INode node in GetNodes().ToArray())
             {
+                if (node is ChapterStartNode startNode)
+                {
+                    ChapterCanvasMenu.SetStartDeletable(startNode, true);
+                }
                 RemoveNode(node);
             }
 

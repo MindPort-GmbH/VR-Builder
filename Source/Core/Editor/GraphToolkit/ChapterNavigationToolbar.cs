@@ -75,8 +75,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal static IChapter ResolveChapter(IProcess process, Guid id)
         {
-            return ProcessStepSearch.EnumerateChapterRoutes(process).Select(route => route.Last())
-                .FirstOrDefault(chapter => chapter.Id == id);
+            return ResolveChapterRoute(process, id)?.Last();
+        }
+
+        internal static IChapter[] ResolveChapterRoute(IProcess process, Guid id)
+        {
+            return ProcessStepSearch.EnumerateChapterRoutes(process).FirstOrDefault(route => route[^1].Id == id);
         }
     }
 }

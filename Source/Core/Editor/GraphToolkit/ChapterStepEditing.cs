@@ -22,6 +22,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal static IRevertableCommand CreateAddCommand(ChapterPreviewGraph graph, IChapter chapter, string stepType, out string message)
         {
+            return CreateAddCommand(graph, chapter, stepType, null, out message);
+        }
+
+        internal static IRevertableCommand CreateAddCommand(ChapterPreviewGraph graph, IChapter chapter, string stepType,
+            Vector2? position, out string message)
+        {
             if (!graph.TryBindOriginalNodes(chapter, out ChapterStartNode entry, out Dictionary<IStep, ChapterStepNode> nodes, out message))
             {
                 return null;
@@ -36,7 +42,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             float right = nodes.Values.Aggregate(entry.Position.x, (x, node) => Mathf.Max(x, node.Position.x));
-            IStep step = EntityFactory.CreateStep(name, new Vector2(right + 260f, entry.Position.y), stepType);
+            IStep step = EntityFactory.CreateStep(name, position ?? new Vector2(right + 260f, entry.Position.y), stepType);
             IList<ITransition> transitions = step.Data.Transitions.Data.Transitions;
             if (transitions.Count == 0)
             {

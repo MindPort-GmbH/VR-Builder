@@ -19,6 +19,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             displayName = "Chapters";
             defaultSize = new Vector2(210, 240);
+            minSize = new Vector2(140, 100);
+            maxSize = Vector2.positiveInfinity;
         }
 
         public override VisualElement CreatePanelContent()
@@ -51,8 +53,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             this.requestChapter = requestChapter;
             name = "vrbuilder-chapters-tree";
             style.flexGrow = 1;
-            style.minWidth = 190;
-            style.minHeight = 180;
             fixedItemHeight = 20;
             makeItem = () => new Label();
             bindItem = (element, index) => ((Label)element).text = GetItemDataForIndex<(Guid Id, string Name, int Depth)>(index).Name;

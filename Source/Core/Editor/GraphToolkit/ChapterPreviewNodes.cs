@@ -13,6 +13,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal Vector2 SourcePosition => sourcePosition;
 
+        public override void OnEnable()
+        {
+            ChapterCanvasMenu.DisableNativeCopy(this);
+        }
+
         internal void SetSourcePosition(Vector2 position)
         {
             sourcePosition = position;
@@ -44,7 +49,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         public override void OnEnable()
         {
+            base.OnEnable();
             Title = "Start";
+            ChapterCanvasMenu.SetStartDeletable(this, false);
         }
 
         protected override void OnDefinePorts(IPortDefinitionContext context)
@@ -183,6 +190,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         public override void OnEnable()
         {
+            base.OnEnable();
             Title = DraftName;
             Tooltip = description;
             Subtitle = stepLabel;
