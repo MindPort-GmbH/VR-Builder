@@ -9,6 +9,13 @@
         "Editor"
     ],
     "defineConstraints": [
-        "UNITY_6000_6_OR_NEWER"
+        "VR_BUILDER_GRAPH_TOOLKIT"
+    ],
+    "versionDefines": [
+        {
+            "name": "Unity",
+            "expression": "6000.6.0f1",
+            "define": "VR_BUILDER_GRAPH_TOOLKIT"
+        }
     ]
 }

@@ -28,7 +28,7 @@ namespace VRBuilder.Core.Editor.UI.ProjectSettings
 
             if (!supported)
             {
-                EditorGUILayout.HelpBox("The Graph Toolkit Process Editor requires Unity 6.6 or a newer editor.", MessageType.Info);
+                EditorGUILayout.HelpBox("The Graph Toolkit Process Editor requires Unity 6000.6.0f1 or later.", MessageType.Info);
             }
         }
     }
