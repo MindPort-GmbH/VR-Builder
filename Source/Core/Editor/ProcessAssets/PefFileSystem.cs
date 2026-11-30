@@ -1,8 +1,10 @@
 // Copyright (c) 2026 MindPort GmbH
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using UnityEngine;
 using VRBuilder.Core.Serialization.Pef;
 
@@ -15,6 +17,11 @@ namespace VRBuilder.Core.Editor.ProcessAssets
     /// </summary>
     public sealed class PefFileSystem : IPefFileSystem
     {
+        private const int WriteAttempts = 5;
+        private const int WriteRetryDelayMilliseconds = 25;
+        private const int SharingViolationHResult = unchecked((int)0x80070020);
+        private const int LockViolationHResult = unchecked((int)0x80070021);
+
         private static readonly string ProjectRoot = Directory.GetParent(Application.dataPath).FullName;
 
         /// <inheritdoc />
@@ -41,7 +48,38 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         {
             string fullPath = FullPath(path);
             EnsureParentDirectory(fullPath);
-            File.WriteAllBytes(fullPath, data);
+
+            // Unity can hold a read handle on a process file while saving a prefab. Share reads and
+            // retry a transient lock so that save is not lost to a momentary sharing violation.
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    using (FileStream stream = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+                    {
+                        stream.Write(data, 0, data.Length);
+                    }
+
+                    return;
+                }
+                catch (IOException exception) when (attempt < WriteAttempts - 1 && IsTransientLock(exception))
+                {
+                    Thread.Sleep(WriteRetryDelayMilliseconds);
+                }
+            }
+        }
+
+        private static bool IsTransientLock(IOException exception)
+        {
+            if (exception.HResult == SharingViolationHResult || exception.HResult == LockViolationHResult)
+            {
+                return true;
+            }
+
+            string message = exception.Message;
+            return message != null
+                && (message.IndexOf("sharing violation", StringComparison.OrdinalIgnoreCase) >= 0
+                    || message.IndexOf("being used by another process", StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
         /// <inheritdoc />
