@@ -86,12 +86,37 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             {
                 if (shownNodeId.isValid)
                 {
-                    visualization.GetNodeReference(shownNodeId).ClearCustomization();
+                    TrySetHighlight(shownNodeId, false);
+                    shownNodeId = default;
                 }
 
-                shownNodeId = activeNode.ID;
-                NodeReference node = visualization.GetNodeReference(shownNodeId);
-                node.FillAmount = 100f;
+                if (TrySetHighlight(activeNode.ID, true))
+                {
+                    shownNodeId = activeNode.ID;
+                }
+            }
+        }
+
+        private static bool TrySetHighlight(Hash128 id, bool active)
+        {
+            try
+            {
+                NodeReference node = visualization.GetNodeReference(id);
+                if (active)
+                {
+                    node.FillAmount = 100f;
+                }
+                else
+                {
+                    node.ClearCustomization();
+                }
+
+                return true;
+            }
+            catch (ArgumentException exception) when (exception.ParamName == "NodeID")
+            {
+                // GTK can cull a node view while the underlying node remains in the graph.
+                return false;
             }
         }
 
