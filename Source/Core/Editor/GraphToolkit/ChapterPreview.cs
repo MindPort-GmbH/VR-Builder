@@ -44,6 +44,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             {
                 sourceChapter = chapter;
                 viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
+                ChapterNavigationView.Attach(window);
                 IStep step = RestoreSelection(chapter);
                 GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, step);
                 viewport?.SelectStep(step?.Id);
@@ -105,16 +106,21 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             ChapterPreviewGraph graph = PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph)
                 .OfType<ChapterPreviewGraph>().FirstOrDefault(candidate => candidate.Displays(chapter));
+            return ConfirmLeavingChapter(graph, chapter, () => EditorUtility.DisplayDialogComplex(
+                "Unapplied Canvas Changes",
+                "Save or discard your canvas changes before leaving this chapter.",
+                "Save and Switch", "Keep Editing", "Discard and Switch"), () => ProcessGraphCommands.Save(graph, chapter));
+        }
+
+        internal static bool ConfirmLeavingChapter(ChapterPreviewGraph graph, IChapter chapter, Func<int> choose, Func<bool> save)
+        {
             if (graph == null || !graph.HasUnappliedChanges(chapter))
             {
                 return true;
             }
 
-            int decision = EditorUtility.DisplayDialogComplex(
-                "Unapplied Canvas Changes",
-                "Save or discard your canvas changes before leaving this chapter.",
-                "Save and Switch", "Keep Editing", "Discard and Switch");
-            return decision == 2 || (decision == 0 && ProcessGraphCommands.Save(graph, chapter));
+            int decision = choose();
+            return decision == 2 || (decision == 0 && save());
         }
         bool IGraphToolkitProcessView.Open(IChapter chapter)
         {
@@ -139,6 +145,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 sourceChapter = chapter;
                 EditorWindow opened = PreviewWindows().FirstOrDefault(window => ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter));
                 viewport = opened != null ? ChapterViewport.Attach(opened, chapter.Id, OnNativeStepSelected) : null;
+                if (opened != null)
+                {
+                    ChapterNavigationView.Attach(opened);
+                }
                 foreach (EditorWindow window in previousWindows)
                 {
                     if (window != null && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && !graph.Displays(chapter))
