@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Unity.GraphToolkit.Editor;
+using UnityEditor;
+using UnityEngine.UIElements;
+using VRBuilder.Core.Behaviors;
+
+namespace VRBuilder.Core.Editor.GraphToolkit
+{
+    /// <summary>
+    /// Attaches the Chapters overlay and navigation buttons to the generated chapter window.
+    /// </summary>
+    internal sealed class ChapterNavigationView
+    {
+        private const string LinksName = "vrbuilder-child-chapter-links";
+        private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        private static readonly Assembly Toolkit = typeof(IGraphWindow).Assembly;
+        // GTK has no public API for adding controls to its node views.
+        private static readonly PropertyInfo NativeNodeModel = Toolkit.GetType("Unity.GraphToolkit.Editor.NodeView")
+            ?.GetProperty("NodeModel", Instance);
+        private static readonly PropertyInfo NativeUserNode = Toolkit.GetType("Unity.GraphToolkit.Editor.Implementation.IUserNodeModelImp")
+            ?.GetProperty("Node", Instance);
+
+        private readonly EditorWindow window;
+        private readonly Dictionary<Guid, IStep> steps = new Dictionary<Guid, IStep>();
+
+        private ChapterNavigationView(EditorWindow window)
+        {
+            this.window = window;
+        }
+
+        internal static void Attach(EditorWindow window)
+        {
+            VisualElement root = window.rootVisualElement;
+            root.schedule.Execute(() =>
+            {
+                if (window == null || (window as IGraphWindow)?.Graph is not ChapterPreviewGraph ||
+                    window.overlayCanvas.overlays.OfType<ChaptersOverlay>().Any())
+                {
+                    return;
+                }
+
+                window.overlayCanvas.Add(new ChaptersOverlay());
+                root.schedule.Execute(() => RefreshWindowControls(window)).Every(150);
+                if (NativeNodeModel != null && NativeUserNode != null)
+                {
+                    ChapterNavigationView navigation = new ChapterNavigationView(window);
+                    // GTK can recreate or cull node elements as the graph is edited or panned.
+                    root.schedule.Execute(navigation.UpdateNodeLinks).Every(250);
+                }
+            });
+        }
+
+        private static void RefreshWindowControls(EditorWindow window)
+        {
+            if (window == null || (window as IGraphWindow)?.Graph is not ChapterPreviewGraph)
+            {
+                return;
+            }
+
+            // Unity may recreate this internal control when the overlay is rebuilt.
+            var assetManagement = window.overlayCanvas.overlays.FirstOrDefault(overlay => overlay.displayName == "Asset Management");
+            VisualElement nativeSave = assetManagement?.rootVisualElement.Query<VisualElement>()
+                .Where(element => element.GetType().Name == "SaveButton").First();
+            if (nativeSave != null && nativeSave.style.display != DisplayStyle.None)
+            {
+                nativeSave.style.display = DisplayStyle.None;
+            }
+            RefreshInspectorDescription(window);
+        }
+
+        private static void RefreshInspectorDescription(EditorWindow window)
+        {
+            const string fieldName = "vr-builder-step-description";
+            if (window == null || !window.TryGetOverlay("gtf-inspector", out var inspector) ||
+                !inspector.displayed || inspector.collapsed)
+            {
+                return;
+            }
+
+            IChapter chapter = ((window as IGraphWindow)?.Graph as ChapterPreviewGraph)?.GetActiveChapter();
+            IStep step = GlobalEditorHandler.GetCurrentStep();
+            VisualElement root = inspector.rootVisualElement;
+            TextField field = root.Q<TextField>(fieldName);
+            if (chapter == null || step == null || !chapter.Data.Steps.Contains(step))
+            {
+                field?.RemoveFromHierarchy();
+                return;
+            }
+
+            if (field == null)
+            {
+                field = new TextField("Step description") { name = fieldName, isReadOnly = true, multiline = true };
+                field.style.whiteSpace = WhiteSpace.Normal;
+                root.Add(field);
+            }
+            field.SetValueWithoutNotify(step.Data.Description ?? string.Empty);
+        }
+
+        private void UpdateNodeLinks()
+        {
+            if (window == null || (window as IGraphWindow)?.Graph is not ChapterPreviewGraph graph ||
+                graph.GetActiveChapter() is not IChapter chapter)
+            {
+                return;
+            }
+
+            steps.Clear();
+            foreach (IStep step in chapter.Data.Steps)
+            {
+                if (step != null)
+                {
+                    steps.TryAdd(step.Id, step);
+                }
+            }
+
+            window.rootVisualElement.Query<VisualElement>(className: "ge-node").ForEach(nodeView =>
+            {
+                if (!NativeNodeModel.DeclaringType.IsInstanceOfType(nodeView))
+                {
+                    return;
+                }
+
+                object model = NativeNodeModel.GetValue(nodeView);
+                if (model != null && NativeUserNode.DeclaringType.IsInstanceOfType(model) &&
+                    NativeUserNode.GetValue(model) is ChapterStepNode node && Guid.TryParseExact(node.StepId, "N", out Guid stepId) &&
+                    steps.TryGetValue(stepId, out IStep step))
+                {
+                    UpdateButtons(nodeView, step);
+                }
+            });
+        }
+
+        private void UpdateButtons(VisualElement nodeView, IStep step)
+        {
+            VisualElement links = nodeView.Q(LinksName);
+            var destinations = GetDestinations(step).ToArray();
+            if (destinations.Length == 0)
+            {
+                links?.RemoveFromHierarchy();
+                return;
+            }
+
+            if (links?.userData is ValueTuple<Guid, string, bool>[] previous && previous.SequenceEqual(destinations))
+            {
+                return;
+            }
+
+            if (links == null)
+            {
+                links = new VisualElement { name = LinksName };
+                nodeView.Add(links);
+            }
+
+            links.Clear();
+            links.userData = destinations;
+            foreach ((Guid id, string label, bool isGroup) in destinations)
+            {
+                Button button = new Button(() => ChapterNavigationToolbar.RequestChapter(
+                    (window as IGraphWindow)?.Graph as ChapterPreviewGraph, GlobalEditorHandler.GetCurrentProcess(), id))
+                {
+                    name = isGroup ? "vrbuilder-open-group" : "vrbuilder-open-parallel-path",
+                    text = label,
+                    userData = id
+                };
+                // The node drag and selection handlers listen for mouse events on ancestors.
+                button.RegisterCallback<MouseDownEvent>(evt => evt.StopPropagation());
+                button.RegisterCallback<MouseUpEvent>(evt => evt.StopPropagation());
+                links.Add(button);
+            }
+        }
+
+        private static IEnumerable<(Guid Id, string Label, bool IsGroup)> GetDestinations(IStep step)
+        {
+            foreach (IBehavior behavior in step.Data.Behaviors.Data.Behaviors)
+            {
+                if (behavior is ExecuteChapterBehavior group && group.Data.Chapter is IChapter groupChapter)
+                {
+                    yield return (groupChapter.Id, $"Open Group · {groupChapter.Data.Name}", true);
+                }
+                else if (behavior is ExecuteChaptersBehavior parallel)
+                {
+                    foreach (SubChapter path in parallel.Data.SubChapters)
+                    {
+                        if (path?.Chapter is IChapter pathChapter)
+                        {
+                            string label = pathChapter.Data.Name + (path.IsOptional ? " (Optional)" : string.Empty);
+                            yield return (pathChapter.Id, label, false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

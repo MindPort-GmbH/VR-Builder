@@ -42,13 +42,13 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        internal static bool SaveInteractively(IProcess process, SaveAttempt save)
+        internal static bool SaveInteractively(IProcess process, SaveAttempt save, Func<int> chooseExternalChange = null)
         {
             try
             {
                 if (ProcessAssetManager.HasExternalFileChange())
                 {
-                    return Resolve(process, save);
+                    return Resolve(process, save, (chooseExternalChange ?? AskAboutExternalChange)());
                 }
                 else
                 {
@@ -107,7 +107,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     {
                         message = null;
                         return ProcessAssetManager.TrySave(process);
-                    });
+                    }, AskAboutExternalChange());
                 }
             }
             catch (IOException)
@@ -116,11 +116,15 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        private static bool Resolve(IProcess process, SaveAttempt save)
+        private static int AskAboutExternalChange()
         {
-            int decision = EditorUtility.DisplayDialogComplex("External process file change",
+            return EditorUtility.DisplayDialogComplex("External process file change",
                 "The process changed on disk. Reloading discards unsaved process edits. Saving the loaded process overwrites the changed files.",
                 "Reload from Disk", "Cancel", "Overwrite on Disk");
+        }
+
+        private static bool Resolve(IProcess process, SaveAttempt save, int decision)
+        {
             if (decision == 0)
             {
                 GlobalEditorHandler.SetCurrentProcess(process.Data.Name);

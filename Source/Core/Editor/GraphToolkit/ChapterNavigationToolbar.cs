@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
@@ -9,7 +10,7 @@ using VRBuilder.Core.Editor.UI.GraphView;
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
     /// <summary>
-    /// Navigates the active process by chapter identity, including the chapters of composite Steps.
+    /// Navigates between the top-level chapters of the active process.
     /// </summary>
     [GraphToolbarElement("VRBuilder/NavigateChapter", typeof(ChapterPreviewGraph), 200)]
     internal sealed class ChapterNavigationToolbar : EditorToolbarDropdown, IAccessContainerWindow
@@ -19,7 +20,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         public ChapterNavigationToolbar()
         {
             text = "Chapter";
-            tooltip = "Open another chapter of the loaded VR Builder process.";
+            tooltip = "Open a top-level chapter of the loaded VR Builder process.";
             clicked += ShowChapters;
         }
 
@@ -44,26 +45,32 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 }
             });
             menu.AddSeparator(string.Empty);
-            int index = 0;
-            foreach (IChapter[] route in ProcessStepSearch.EnumerateChapterRoutes(process))
+            foreach ((Guid id, string label) in TopLevelChoices(process))
             {
-                IChapter chapter = route.Last();
-                Guid chapterId = chapter.Id;
-                string path = string.Join(" › ", route.Select(part => (part.Data.Name ?? string.Empty).Replace('/', '∕')));
-                menu.AddItem(new GUIContent($"{++index}. {path}"), chapter == current, () =>
-                {
-                    if (GlobalEditorHandler.GetCurrentProcess() == process && graph.GetActiveChapter() != null)
-                    {
-                        IChapter liveChapter = ResolveChapter(process, chapterId);
-                        if (liveChapter != null)
-                        {
-                            GlobalEditorHandler.RequestNewChapter(liveChapter);
-                        }
-                    }
-                });
+                menu.AddItem(new GUIContent(label), id == current.Id, () => RequestChapter(graph, process, id));
             }
 
             menu.ShowAsContext();
+        }
+
+        internal static IEnumerable<(Guid Id, string Label)> TopLevelChoices(IProcess process)
+        {
+            return process.Data.Chapters.Where(chapter => chapter != null).Select((chapter, index) =>
+                (chapter.Id, $"{index + 1}. {(chapter.Data.Name ?? string.Empty).Replace('/', '∕')}"));
+        }
+
+        internal static void RequestChapter(ChapterPreviewGraph graph, IProcess process, Guid chapterId)
+        {
+            if (graph?.GetActiveChapter() == null || GlobalEditorHandler.GetCurrentProcess() != process)
+            {
+                return;
+            }
+
+            IChapter chapter = ResolveChapter(process, chapterId);
+            if (chapter != null)
+            {
+                GlobalEditorHandler.RequestNewChapter(chapter);
+            }
         }
 
         internal static IChapter ResolveChapter(IProcess process, Guid id)
