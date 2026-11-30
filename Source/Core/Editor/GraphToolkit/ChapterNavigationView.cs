@@ -155,7 +155,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        private static void RefreshInspectorDescription(EditorWindow window)
+        internal static void RefreshInspectorDescription(EditorWindow window)
         {
             const string fieldName = "vr-builder-step-description";
             if (window == null || !window.TryGetOverlay("gtf-inspector", out var inspector) ||
