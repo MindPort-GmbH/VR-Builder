@@ -26,7 +26,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         public override VisualElement CreatePanelContent()
         {
             ChaptersTree tree = new ChaptersTree(id => ChapterNavigationToolbar.RequestChapter(
-                (containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph, GlobalEditorHandler.GetCurrentProcess(), id));
+                (containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph, GlobalEditorHandler.GetCurrentProcess(), id),
+                id => ChapterNavigationView.InspectTreeEntry(id));
             Refresh();
             tree.schedule.Execute(Refresh).Every(500);
             return tree;
@@ -45,23 +46,44 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChaptersTree : TreeView
     {
         private readonly Action<Guid> requestChapter;
+        private readonly Action<Guid> inspect;
         private (Guid Id, string Name, int Depth)[] chapters = Array.Empty<(Guid, string, int)>();
+        private readonly HashSet<Guid> steps = new HashSet<Guid>();
+        private Guid inspectedStep;
         private int activeRow = -1;
 
-        internal ChaptersTree(Action<Guid> requestChapter)
+        internal ChaptersTree(Action<Guid> requestChapter, Action<Guid> inspect = null)
         {
             this.requestChapter = requestChapter;
+            this.inspect = inspect;
             name = "vrbuilder-chapters-tree";
             style.flexGrow = 1;
             fixedItemHeight = 20;
-            makeItem = () => new Label();
-            bindItem = (element, index) => ((Label)element).text = GetItemDataForIndex<(Guid Id, string Name, int Depth)>(index).Name;
+            makeItem = () =>
+            {
+                Label label = new Label();
+                label.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    if (evt.button == 0 && activeRow >= 0 && label.userData is Guid id && chapters[activeRow].Id == id)
+                    {
+                        inspect?.Invoke(id);
+                    }
+                });
+                return label;
+            };
+            bindItem = (element, index) =>
+            {
+                var row = GetItemDataForIndex<(Guid Id, string Name, int Depth)>(index);
+                ((Label)element).text = row.Name;
+                element.userData = row.Id;
+            };
             selectionChanged += NavigateSelected;
         }
 
         internal void Refresh(IProcess process, IChapter active)
         {
             var current = new List<(Guid Id, string Name, int Depth)>();
+            steps.Clear();
             if (process != null)
             {
                 var ancestors = new HashSet<IChapter>();
@@ -91,8 +113,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        private static void AddChapter(IChapter chapter, string suffix, int depth, HashSet<IChapter> ancestors,
-            List<(Guid Id, string Name, int Depth)> rows)
+        private void AddChapter(IChapter chapter, string suffix, int depth, HashSet<IChapter> ancestors,
+            List<(Guid Id, string Name, int Depth)> rows, string groupName = null)
         {
             if (chapter == null || !ancestors.Add(chapter))
             {
@@ -100,6 +122,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             string name = string.IsNullOrEmpty(chapter.Data.Name) ? "Unnamed chapter" : chapter.Data.Name;
+            if (!string.IsNullOrEmpty(groupName))
+            {
+                name = groupName;
+            }
             rows.Add((chapter.Id, name + suffix, depth));
             foreach (IStep step in chapter.Data.Steps.Where(step => step != null))
             {
@@ -107,11 +133,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 {
                     if (behavior is ExecuteChapterBehavior group)
                     {
-                        AddChapter(group.Data.Chapter, " · Step Group", depth + 1, ancestors, rows);
+                        AddChapter(group.Data.Chapter, " · Step Group", depth + 1, ancestors, rows, step.Data.Name);
                     }
                     else if (behavior is ExecuteChaptersBehavior parallel)
                     {
-                        rows.Add((Guid.Empty, $"{step.Data.Name} · Parallel Execution", depth + 1));
+                        steps.Add(step.Id);
+                        rows.Add((step.Id, $"{step.Data.Name} · Parallel Execution", depth + 1));
                         foreach (SubChapter path in parallel.Data.SubChapters)
                         {
                             AddChapter(path?.Chapter, path?.IsOptional == true ? " (Optional)" : string.Empty,
@@ -142,20 +169,39 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             int target = selectedIndex < 0 ? -1 : GetIdForIndex(selectedIndex);
             if (target == activeRow)
             {
+                if (target >= 0)
+                {
+                    inspectedStep = Guid.Empty;
+                    inspect?.Invoke(chapters[target].Id);
+                }
+                return;
+            }
+
+            if (target >= 0 && target < chapters.Length && steps.Contains(chapters[target].Id))
+            {
+                inspectedStep = chapters[target].Id;
+                inspect?.Invoke(inspectedStep);
                 return;
             }
 
             // Keep the confirmed row selected during the save prompt and after a cancellation.
+            inspectedStep = Guid.Empty;
             SelectActiveRow();
             if (target >= 0 && target < chapters.Length && chapters[target].Id != Guid.Empty)
             {
-                requestChapter(chapters[target].Id);
+                Guid id = chapters[target].Id;
+                requestChapter(id);
+                if (GlobalEditorHandler.GetCurrentChapter()?.Id == id)
+                {
+                    inspect?.Invoke(id);
+                }
             }
         }
 
         private void SelectActiveRow()
         {
-            SetSelectionByIdWithoutNotify(activeRow < 0 ? Array.Empty<int>() : new[] { activeRow });
+            int row = inspectedStep != Guid.Empty ? Array.FindIndex(chapters, item => item.Id == inspectedStep) : activeRow;
+            SetSelectionByIdWithoutNotify(row < 0 ? Array.Empty<int>() : new[] { row });
         }
     }
 }

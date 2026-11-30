@@ -16,6 +16,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         public override void OnEnable()
         {
             ChapterCanvasMenu.DisableNativeCopy(this);
+            ChapterCanvasMenu.SetDeletable(this, false);
         }
 
         internal void SetSourcePosition(Vector2 position)
@@ -51,7 +52,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             base.OnEnable();
             Title = "Start";
-            ChapterCanvasMenu.SetStartDeletable(this, false);
         }
 
         protected override void OnDefinePorts(IPortDefinitionContext context)
@@ -107,6 +107,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             stepName = name;
             Title = DraftName;
+        }
+
+        internal void SetEditedName(string name)
+        {
+            stepName = name;
+            GetNodeOptionByName(NameOption)?.TrySetValue(name ?? string.Empty);
+            Title = name;
         }
 
         internal bool MatchesTransitions(IList<ITransition> transitions)
@@ -192,6 +199,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         public override void OnEnable()
         {
             base.OnEnable();
+            ChapterCanvasMenu.EnableRename(this);
             Title = DraftName;
             Tooltip = description;
             Subtitle = stepLabel;

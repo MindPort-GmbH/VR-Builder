@@ -1,5 +1,10 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Editor.UndoRedo;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
@@ -9,6 +14,68 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     /// </summary>
     internal static class ChapterNameEditing
     {
+        internal static void RenameStep(ChapterPreviewGraph graph, IChapter owner, IStep step, string name)
+        {
+            IChapter group = step.Data.Behaviors.Data.Behaviors.OfType<ExecuteChapterBehavior>().FirstOrDefault()?.Data.Chapter;
+            Rename(graph, owner, group, step, name);
+        }
+
+        internal static void RenameChapter(ChapterPreviewGraph graph, IProcess process, IChapter chapter, string name)
+        {
+            IChapter[] route = ChapterNavigationToolbar.ResolveChapterRoute(process, chapter.Id);
+            IChapter parent = route is { Length: > 1 } ? route[^2] : null;
+            IStep group = parent?.Data.Steps.FirstOrDefault(step => step.Data.Behaviors.Data.Behaviors
+                .OfType<ExecuteChapterBehavior>().Any(behavior => behavior.Data.Chapter == chapter));
+            Rename(graph, parent, chapter, group, name);
+        }
+
+        private static void Rename(ChapterPreviewGraph graph, IChapter owner, IChapter chapter, IStep step, string name)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || string.IsNullOrWhiteSpace(name) ||
+                (chapter == null || chapter.Data.Name == name) && (step == null || step.Data.Name == name))
+            {
+                return;
+            }
+
+            string previousChapter = chapter?.Data.Name;
+            string previousStep = step?.Data.Name;
+            try
+            {
+                if (chapter != null)
+                {
+                    ChapterPreview.RenameGraphAsset(chapter, name);
+                }
+            }
+            catch (IOException exception)
+            {
+                EditorUtility.DisplayDialog("VR Builder Process Editor", exception.Message, "OK");
+                return;
+            }
+
+            RevertableChangesHandler.Do(new ProcessCommand(() => SetName(name, name), () => SetName(previousChapter, previousStep)));
+
+            void SetName(string chapterName, string stepName)
+            {
+                if (chapter != null && chapter.Data.Name != chapterName)
+                {
+                    ChapterPreview.RenameGraphAsset(chapter, chapterName);
+                    chapter.Data.SetName(chapterName);
+                }
+                if (step != null)
+                {
+                    step.Data.SetName(stepName);
+                    if (graph.Displays(owner))
+                    {
+                        ChapterPreview.UpdateGraph(graph, () => graph.FindStepNode(step.Id)?.SetEditedName(stepName));
+                    }
+                    if (GlobalEditorHandler.GetCurrentStep() == step)
+                    {
+                        GlobalEditorHandler.CurrentStepModified(step);
+                    }
+                }
+            }
+        }
+
         internal static IRevertableCommand CreateCommand(ChapterPreviewGraph graph, IChapter chapter, out string message)
         {
             if (!graph.TryBindOriginalNodes(chapter, out _, out Dictionary<IStep, ChapterStepNode> nodes, out message))
