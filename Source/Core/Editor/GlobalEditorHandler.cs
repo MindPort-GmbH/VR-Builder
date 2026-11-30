@@ -315,6 +315,10 @@ namespace VRBuilder.Core.Editor
             IProcess currentProcess = GetCurrentProcess();
             if (currentProcess?.Data?.Name == processName)
             {
+                if (ProcessEditorMode.UseGraphToolkit && ProcessEditorMode.GraphToolkit.IsOpen)
+                {
+                    ProcessEditorMode.GraphToolkit.ConfirmLeavingChapter(GetCurrentChapter());
+                }
                 return;
             }
 
