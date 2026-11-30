@@ -11,6 +11,8 @@ namespace VRBuilder.Core.Editor.ProcessAssets
     [InitializeOnLoad]
     internal static class ProcessFileChangePrompt
     {
+        internal delegate bool SaveAttempt(out string message);
+
         private static readonly object sync = new object();
         private static DateTime lastNotice;
         private static bool pending;
@@ -40,22 +42,23 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        internal static void SaveInteractively(IProcess process)
+        internal static bool SaveInteractively(IProcess process, SaveAttempt save)
         {
             try
             {
                 if (ProcessAssetManager.HasExternalFileChange())
                 {
-                    Resolve(process);
+                    return Resolve(process, save);
                 }
                 else
                 {
-                    SaveAndReportFailure(process);
+                    return SaveAndReportFailure(save);
                 }
             }
             catch (IOException)
             {
                 EditorUtility.DisplayDialog("VR Builder Process Editor", "The process file is unavailable. Try saving again when it can be read.", "OK");
+                return false;
             }
         }
 
@@ -100,7 +103,11 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (ProcessAssetManager.HasExternalFileChange())
                 {
-                    Resolve(process);
+                    Resolve(process, (out string message) =>
+                    {
+                        message = null;
+                        return ProcessAssetManager.TrySave(process);
+                    });
                 }
             }
             catch (IOException)
@@ -109,7 +116,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        private static void Resolve(IProcess process)
+        private static bool Resolve(IProcess process, SaveAttempt save)
         {
             int decision = EditorUtility.DisplayDialogComplex("External process file change",
                 "The process changed on disk. Reloading discards unsaved process edits. Saving the loaded process overwrites the changed files.",
@@ -120,16 +127,21 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
             else if (decision == 2)
             {
-                SaveAndReportFailure(process);
+                return SaveAndReportFailure(save);
             }
+
+            return false;
         }
 
-        private static void SaveAndReportFailure(IProcess process)
+        private static bool SaveAndReportFailure(SaveAttempt save)
         {
-            if (!ProcessAssetManager.TrySave(process))
+            if (save(out string message))
             {
-                EditorUtility.DisplayDialog("VR Builder Process Editor", "The process could not be saved. See the Console for details.", "OK");
+                return true;
             }
+
+            EditorUtility.DisplayDialog("VR Builder Process Editor", message ?? "The process could not be saved. See the Console for details.", "OK");
+            return false;
         }
     }
 }

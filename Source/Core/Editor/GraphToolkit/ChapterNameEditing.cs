@@ -36,7 +36,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             if (changes.Count == 0)
             {
-                message = "There are no Step name changes to apply.";
+                message = null;
                 return null;
             }
 
@@ -44,7 +44,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             void ApplyNames(bool undo)
             {
-                ILookup<string, ChapterStepNode> previews = graph.Displays(chapter)
+                ILookup<string, ChapterStepNode> previews = !graph.ModelOnlyEdits && graph.Displays(chapter)
                     ? graph.GetNodes().OfType<ChapterStepNode>().ToLookup(node => node.StepId)
                     : null;
                 foreach (var change in changes)

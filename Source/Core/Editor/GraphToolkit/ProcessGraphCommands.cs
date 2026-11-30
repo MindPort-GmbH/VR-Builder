@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
@@ -44,7 +45,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             IRevertableCommand command = create(graph, chapter, out string message);
             if (command == null)
             {
-                ShowMessage(message);
+                ShowMessage(message ?? "There are no changes to apply.");
                 return;
             }
 
@@ -56,6 +57,97 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             RevertableChangesHandler.Do(command);
             window.Repaint();
         }
+
+        internal static bool Save(ChapterPreviewGraph graph, IChapter chapter)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                ShowMessage("Exit Play Mode before saving the process.");
+                return false;
+            }
+
+            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            if (process == null || chapter == null || graph?.GetActiveChapter() != chapter)
+            {
+                ShowMessage("Open this chapter with the experimental Process Editor to save its process.");
+                return false;
+            }
+
+            return ProcessFileChangePrompt.SaveInteractively(process, (out string message) =>
+                TrySaveCanvas(graph, chapter, () => ProcessAssetManager.TrySave(process), out message));
+        }
+
+        internal static bool TrySaveCanvas(ChapterPreviewGraph graph, IChapter chapter, Func<bool> save, out string message)
+        {
+            message = null;
+            if (!graph.HasUnappliedChanges(chapter))
+            {
+                return save();
+            }
+
+            if (graph.NodeCount != chapter.Data.Steps.Count + 1)
+            {
+                message = "Restore the original chapter nodes before saving this canvas.";
+                return false;
+            }
+
+            var edits = new List<IRevertableCommand>();
+            foreach (CreateCommand create in CanvasEdits)
+            {
+                IRevertableCommand edit = create(graph, chapter, out message);
+                if (message != null)
+                {
+                    return false;
+                }
+                if (edit != null)
+                {
+                    edits.Add(edit);
+                }
+            }
+
+            int applied = 0;
+            graph.ModelOnlyEdits = true;
+            try
+            {
+                foreach (IRevertableCommand edit in edits)
+                {
+                    applied++;
+                    edit.Do();
+                }
+                if (!save())
+                {
+                    return false;
+                }
+            }
+            finally
+            {
+                // Keep the canvas draft intact until the process file has been written.
+                while (applied > 0)
+                {
+                    edits[--applied].Undo();
+                }
+                graph.ModelOnlyEdits = false;
+            }
+
+            if (edits.Count != 0)
+            {
+                RevertableChangesHandler.Do(new ProcessCommand(() => edits.ForEach(edit => edit.Do()), () =>
+                {
+                    for (int index = edits.Count - 1; index >= 0; index--)
+                    {
+                        edits[index].Undo();
+                    }
+                }));
+            }
+            return true;
+        }
+
+        private static readonly CreateCommand[] CanvasEdits =
+        {
+            ChapterLayoutEditing.CreateCommand,
+            ChapterNameEditing.CreateCommand,
+            ChapterConnectionEditing.CreateCommand,
+        };
 
         private static void ShowMessage(string message)
         {
