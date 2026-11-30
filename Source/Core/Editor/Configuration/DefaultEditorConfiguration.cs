@@ -42,7 +42,7 @@ namespace VRBuilder.Core.Editor.Configuration
             {
                 if (serializer == null)
                 {
-                    serializer = new NewtonsoftJsonProcessSerializerV4();
+                    serializer = new ProcessSerializerV5(null, guid => false);
                 }
 
                 return serializer;
@@ -61,6 +61,17 @@ namespace VRBuilder.Core.Editor.Configuration
 
                 return entityCloner;
             }
+        }
+
+        /// <summary>
+        /// Replaces the serializer used by this configuration. Intended for tests that need a specific serializer
+        /// (for example the V4 JSON serializer). Passing null restores the default V5 YAML serializer.
+        /// The cached entity cloner is dropped so it is rebuilt against the new serializer on next access.
+        /// </summary>
+        public void SetSerializerForTesting(IProcessSerializer serializer)
+        {
+            this.serializer = serializer ?? new ProcessSerializerV5(null, guid => false);
+            entityCloner = null;
         }
 
         /// <inheritdoc />
