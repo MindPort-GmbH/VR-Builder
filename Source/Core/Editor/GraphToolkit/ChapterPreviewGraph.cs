@@ -45,7 +45,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal bool HasUnappliedChanges(IChapter chapter)
         {
             if (!TryBindOriginalNodes(chapter, out ChapterStartNode entry, out Dictionary<IStep, ChapterStepNode> steps, out _) ||
-                NodeCount != steps.Count + 1 || entry.Position != entry.SourcePosition)
+                entry.Position != entry.SourcePosition)
             {
                 return true;
             }

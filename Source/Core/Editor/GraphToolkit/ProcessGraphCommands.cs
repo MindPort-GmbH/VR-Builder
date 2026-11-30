@@ -85,12 +85,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return save();
             }
 
-            if (graph.NodeCount != chapter.Data.Steps.Count + 1)
-            {
-                message = "Restore the original chapter nodes before saving this canvas.";
-                return false;
-            }
-
             var edits = new List<IRevertableCommand>();
             foreach (CreateCommand create in CanvasEdits)
             {
