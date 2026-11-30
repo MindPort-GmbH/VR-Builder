@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using UnityEditor;
@@ -14,6 +15,7 @@ using VRBuilder.Core.Editor.UI.GraphView.Nodes;
 using VRBuilder.Core.Editor.UndoRedo;
 using VRBuilder.Core.Entities.Factories;
 using VRBuilder.Core.Serialization;
+using VRBuilder.Core.Serialization.Pef;
 using static UnityEditor.TypeCache;
 
 namespace VRBuilder.Core.Editor.UI.GraphView
@@ -27,6 +29,18 @@ namespace VRBuilder.Core.Editor.UI.GraphView
         private IChapter currentChapter;
         private ProcessGraphNode entryNode;
         private List<IStepNodeInstantiator> instantiators = new List<IStepNodeInstantiator>();
+
+        /// <summary>
+        /// True when the configured editor serializer is the V5 pef YAML serializer.
+        /// </summary>
+        private static bool UsesPef
+        {
+            get
+            {
+                IProcessSerializer serializer = EditorConfigurator.Instance.Serializer;
+                return serializer is ProcessSerializerV5 || (serializer != null && serializer.FileFormat == "yaml");
+            }
+        }
 
         /// <summary>
         /// Max zoom level ot the Process Graph View
@@ -369,11 +383,21 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             }
 #pragma warning disable 168
             catch (JsonReaderException exception)
-#pragma warning restore
             {
                 EditorUtility.DisplayDialog("Excessive serialization depth", "It was not possible to paste the clipboard data as it contains too many nested entities.", "Ok");
                 return;
             }
+            catch (PefSyntaxException exception) when (UsesPef)
+            {
+                EditorUtility.DisplayDialog("Excessive serialization depth", "It was not possible to paste the clipboard data as it contains too many nested entities.", "Ok");
+                return;
+            }
+            catch (InvalidDataException exception) when (UsesPef)
+            {
+                EditorUtility.DisplayDialog("Excessive serialization depth", "It was not possible to paste the clipboard data as it contains too many nested entities.", "Ok");
+                return;
+            }
+#pragma warning restore 168
 
             IChapter storedChapter = currentChapter;
             Vector2 pasteOrigin = new Vector2

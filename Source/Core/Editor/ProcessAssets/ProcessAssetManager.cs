@@ -397,8 +397,15 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return;
             }
 
-            string oldDirectory = ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name);
+            string oldName = process.Data.Name;
+            string oldDirectory = ProcessAssetUtils.GetProcessAssetDirectory(oldName);
             string newDirectory = ProcessAssetUtils.GetProcessAssetDirectory(newName);
+
+            if (UsesPef)
+            {
+                RenamePefProcess(process, oldName, newName, oldDirectory, newDirectory);
+                return;
+            }
 
             Directory.Move(oldDirectory, newDirectory);
             File.Move($"{oldDirectory}.meta", $"{newDirectory}.meta");
@@ -419,6 +426,149 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
 
             RuntimeConfigurator.Instance.SetSelectedProcess(streamingAssetPath);
+        }
+
+        /// <summary>
+        /// V5 rename: the process folder moves to the new name, but inside it only the V5-owned files change name. JSON, the
+        /// manifest and part files keep theirs. A refused save restores the old name and path so the process stays resolvable.
+        /// </summary>
+        private static void RenamePefProcess(IProcess process, string oldName, string newName, string oldDirectory, string newDirectory)
+        {
+            bool watcherWasEnabled = watcher != null && watcher.EnableRaisingEvents;
+            if (watcher != null)
+            {
+                watcher.EnableRaisingEvents = false;
+            }
+
+            PefFileSystem files = new PefFileSystem();
+            IReadOnlyList<PefFileMove> moves = null;
+            bool directoryMoved = false;
+            bool directoryMetaMoved = false;
+            bool filesMoved = false;
+            bool succeeded = false;
+
+            try
+            {
+                try
+                {
+                    Directory.Move(oldDirectory, newDirectory);
+                    directoryMoved = true;
+
+                    string oldMeta = $"{oldDirectory}.meta";
+                    string newMeta = $"{newDirectory}.meta";
+                    if (File.Exists(oldMeta) && File.Exists(newMeta) == false)
+                    {
+                        File.Move(oldMeta, newMeta);
+                        directoryMetaMoved = true;
+                    }
+
+                    moves = PefProcessRename.PlanOwnFiles(files.ListFileNames(newDirectory), oldName, newName);
+                    PefRenameResult renameResult = PefProcessRename.ApplyInDirectory(files, newDirectory, moves);
+                    if (renameResult.Succeeded == false)
+                    {
+                        UnityEngine.Debug.LogError($"Process {oldName} was not renamed because:\n\n{renameResult.Message}");
+                        UndoPefRename(files, process, oldName, newDirectory, moves, filesMoved, directoryMoved, directoryMetaMoved);
+                        return;
+                    }
+
+                    filesMoved = true;
+                }
+                catch (Exception exception)
+                {
+                    UnityEngine.Debug.LogError($"Process {oldName} was not renamed because:\n\n{exception.Message}");
+                    UndoPefRename(files, process, oldName, newDirectory, moves, filesMoved, directoryMoved, directoryMetaMoved);
+                    return;
+                }
+
+                process.Data.SetName(newName);
+                if (GetPefStore().Save(newDirectory, process) == false)
+                {
+                    UnityEngine.Debug.LogError($"Process {oldName} was not renamed: saving it as \"{newName}\" was refused. The original name and files were restored.");
+                    UndoPefRename(files, process, oldName, newDirectory, moves, filesMoved, directoryMoved, directoryMetaMoved);
+                    return;
+                }
+
+                succeeded = true;
+                SetupWatcher(newName);
+
+                string storedFileName = PefProcessFileNames.StoredFileNameIn(newDirectory, newName, File.Exists);
+                string streamingAssetPath = $"{ProcessAssetUtils.GetProcessStreamingAssetsSubdirectory(newName)}/{storedFileName}";
+                if ($"{newDirectory}/{storedFileName}".EndsWith(streamingAssetPath) == false)
+                {
+                    UnityEngine.Debug.LogError($"Process {newName} is stored in an invalid path.");
+                }
+
+                RuntimeConfigurator.Instance.SetSelectedProcess(streamingAssetPath);
+            }
+            finally
+            {
+                if (watcher != null)
+                {
+                    savedFileHashes = GetFileHashes(watcher.Path);
+                    if (succeeded == false)
+                    {
+                        watcher.EnableRaisingEvents = watcherWasEnabled;
+                    }
+                }
+                else
+                {
+                    savedFileHashes = GetFileHashes(succeeded ? newDirectory : oldDirectory);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Reverses the file and folder moves of a V5 rename that could not be completed, and restores the process name.
+        /// </summary>
+        private static void UndoPefRename(PefFileSystem files, IProcess process, string oldName, string movedDirectory,
+            IReadOnlyList<PefFileMove> moves, bool filesMoved, bool directoryMoved, bool directoryMetaMoved)
+        {
+            if (filesMoved && moves != null)
+            {
+                var undo = new List<PefFileMove>();
+                for (int index = moves.Count - 1; index >= 0; index--)
+                {
+                    undo.Add(new PefFileMove(moves[index].To, moves[index].From));
+                }
+
+                string undoDirectory = directoryMoved ? movedDirectory : ProcessAssetUtils.GetProcessAssetDirectory(oldName);
+                PefRenameResult undoResult = PefProcessRename.ApplyInDirectory(files, undoDirectory, undo);
+                if (undoResult.Succeeded == false)
+                {
+                    UnityEngine.Debug.LogError($"Process {oldName} could not be fully restored: {undoResult.Message}");
+                }
+            }
+
+            if (process.Data.Name != oldName)
+            {
+                process.Data.SetName(oldName);
+            }
+
+            string oldDirectory = ProcessAssetUtils.GetProcessAssetDirectory(oldName);
+            if (directoryMoved)
+            {
+                try
+                {
+                    Directory.Move(movedDirectory, oldDirectory);
+                }
+                catch (Exception exception)
+                {
+                    UnityEngine.Debug.LogError($"Process {oldName} could not be moved back from \"{movedDirectory}\": {exception.Message}");
+                    return;
+                }
+            }
+
+            if (directoryMetaMoved)
+            {
+                try
+                {
+                    File.Move($"{movedDirectory}.meta", $"{oldDirectory}.meta");
+                }
+                catch (Exception exception)
+                {
+                    UnityEngine.Debug.LogError($"The meta file of process {oldName} could not be moved back: {exception.Message}");
+                }
+            }
         }
 
         /// <summary>
@@ -509,8 +659,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
             watcher = new FileSystemWatcher();
             watcher.Changed += OnFileChanged;
+            if (UsesPef)
+            {
+                watcher.Deleted += OnFileChanged;
+            }
             watcher.Path = ProcessAssetUtils.GetProcessAssetDirectory(processName);
-            watcher.Filter = $"*.{EditorConfigurator.Instance.Serializer.FileFormat}";
+            watcher.Filter = UsesPef ? "*.yaml" : $"*.{EditorConfigurator.Instance.Serializer.FileFormat}";
             watcher.EnableRaisingEvents = true;
         }
 
@@ -525,7 +679,28 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
         private static void OnFileChanged(object sender, FileSystemEventArgs e)
         {
+            if (UsesPef && PefExternalChange.IsExternal(e.Name, e.FullPath, savedFileHashes, ReadFileOrNull) == false)
+            {
+                return;
+            }
+
             ExternalFileChange?.Invoke(null, EventArgs.Empty);
+        }
+
+        private static byte[] ReadFileOrNull(string path)
+        {
+            try
+            {
+                return File.Exists(path) ? File.ReadAllBytes(path) : null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -538,13 +713,53 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return false;
             }
 
+            if (UsesPef)
+            {
+                return HasExternalPefFileChange();
+            }
+
             Dictionary<string, byte[]> currentFileHashes = GetFileHashes(watcher.Path);
             return currentFileHashes.Count != savedFileHashes.Count ||
                 currentFileHashes.Any(file => !savedFileHashes.TryGetValue(file.Key, out byte[] hash) || !hash.SequenceEqual(file.Value));
         }
 
+        /// <summary>
+        /// V5 check: a YAML file that is new, gone or different from its saved digest counts as an external change; backups
+        /// and other file kinds are ignored by <see cref="PefExternalChange.IsExternal"/>.
+        /// </summary>
+        private static bool HasExternalPefFileChange()
+        {
+            foreach (string file in GetFileHashes(watcher.Path).Keys.Concat(savedFileHashes.Keys).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (PefExternalChange.IsExternal(Path.GetFileName(file), file, savedFileHashes, ReadFileOrNull))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static Dictionary<string, byte[]> GetFileHashes(string directory)
         {
+            if (UsesPef)
+            {
+                if (string.IsNullOrEmpty(directory))
+                {
+                    return new Dictionary<string, byte[]>();
+                }
+
+                directory = Path.GetFullPath(directory);
+                if (!Directory.Exists(directory))
+                {
+                    return new Dictionary<string, byte[]>();
+                }
+
+                return Directory.GetFiles(directory, "*.yaml")
+                    .Where(file => Path.GetFileName(file).IndexOf(".bak", StringComparison.OrdinalIgnoreCase) < 0)
+                    .ToDictionary(file => file.Replace('\\', '/'), file => PefExternalChange.DigestOf(file, ReadFileOrNull));
+            }
+
             directory = Path.GetFullPath(directory);
             if (!Directory.Exists(directory))
             {
