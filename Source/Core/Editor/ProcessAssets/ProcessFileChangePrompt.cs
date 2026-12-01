@@ -107,7 +107,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     Resolve(process, (out string message) =>
                     {
                         message = null;
-                        return ProcessAssetManager.TrySave(process);
+                        return ProcessAssetManager.TrySave(process, overwriteExternalChanges: true);
                     }, AskAboutExternalChange());
                 }
             }

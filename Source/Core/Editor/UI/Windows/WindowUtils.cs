@@ -7,21 +7,23 @@ namespace VRBuilder.Core.Editor.UI.Windows
 {
     public class WindowUtils
     {
-        internal static bool CloseProcessEditorWindow()
+        internal static bool TryCloseProcessEditorWindow(out bool closed)
         {
-            if (ProcessEditorMode.UseGraphToolkit && ProcessEditorMode.GraphToolkit.IsOpen)
+            closed = false;
+            if (ProcessEditorMode.UseGraphToolkit && ProcessEditorMode.GraphToolkit.IsOpen &&
+                !ProcessEditorMode.GraphToolkit.ConfirmLeavingChapter(GlobalEditorHandler.GetCurrentChapter()))
             {
-                GlobalEditorHandler.ProjectIsGoingToSave();
+                return false;
             }
 
-            bool closed = ProcessEditorMode.GraphToolkit?.Close() == true;
+            closed = ProcessEditorMode.GraphToolkit?.Close() == true;
             foreach (ProcessEditorWindow window in Resources.FindObjectsOfTypeAll<ProcessEditorWindow>())
             {
                 window.Close();
                 closed = true;
             }
 
-            return closed;
+            return true;
         }
 
         internal static bool IsAnyProcessEditorOpen()

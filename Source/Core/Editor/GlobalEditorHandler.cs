@@ -168,6 +168,19 @@ namespace VRBuilder.Core.Editor
             strategy.HandleCurrentProcessChanged(processName);
         }
 
+        internal static bool TrySelectProcess(string processName)
+        {
+            processName ??= string.Empty;
+            if (!IsSelectedProcess())
+            {
+                SetCurrentProcess(processName);
+            }
+
+            return IsSelectedProcess();
+
+            bool IsSelectedProcess() => (GetCurrentProcess()?.Data.Name ?? string.Empty) == processName;
+        }
+
         public static void SetCurrentChapter(IChapter chapter)
         {
             strategy.HandleCurrentChapterChanged(chapter);

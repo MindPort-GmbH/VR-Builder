@@ -104,7 +104,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             TrySave(process);
         }
 
-        internal static bool TrySave(IProcess process, bool onlyIfModified = false)
+        internal static bool TrySave(IProcess process, bool onlyIfModified = false, bool overwriteExternalChanges = false)
         {
             bool saved = false;
             FileSystemWatcher suspendedWatcher = null;
@@ -118,13 +118,13 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     return true;
                 }
 
-                if (watcher != null)
+                string directory = Path.GetFullPath(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name));
+                if (watcher != null && directory == Path.GetFullPath(watcher.Path))
                 {
                     watcher.EnableRaisingEvents = false;
                     suspendedWatcher = watcher;
                 }
 
-                string directory = Path.GetFullPath(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name));
                 string extension = EditorConfigurator.Instance.Serializer.FileFormat;
                 var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
                 foreach (KeyValuePair<string, byte[]> asset in assetData)
@@ -141,8 +141,20 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 string[] obsolete = Directory.Exists(directory)
                     ? Directory.GetFiles(directory, $"*.{extension}").Where(path => !files.ContainsKey(path)).ToArray()
                     : Array.Empty<string>();
-                ProcessFileTransaction.Write(files, obsolete, path => AssetDatabase.MakeEditable(path.Replace('\\', '/')));
+                ProcessFileTransaction.Write(files, obsolete, path => AssetDatabase.MakeEditable(path.Replace('\\', '/')),
+                    validate: () =>
+                    {
+                        if (suspendedWatcher != null && !overwriteExternalChanges && HasExternalFileChange())
+                        {
+                            throw new IOException("The process files changed on disk while preparing the save.");
+                        }
+                    });
                 RememberSavedProcess(process, hashes);
+                if (suspendedWatcher != null)
+                {
+                    // Track the bytes we wrote so a concurrent edit remains detectable.
+                    savedFileHashes = HashSerializedAssets(files);
+                }
                 saved = true;
             }
             catch (Exception ex)
@@ -153,18 +165,10 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (suspendedWatcher != null && ReferenceEquals(watcher, suspendedWatcher))
                 {
-                    try
+                    watcher.EnableRaisingEvents = true;
+                    if (!saved)
                     {
-                        savedFileHashes = GetFileHashes(watcher.Path);
-                    }
-                    catch (IOException exception)
-                    {
-                        UnityEngine.Debug.LogException(exception);
-                        saved = false;
-                    }
-                    finally
-                    {
-                        watcher.EnableRaisingEvents = true;
+                        ExternalFileChange?.Invoke(null, EventArgs.Empty);
                     }
                 }
             }
@@ -213,7 +217,9 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         {
             if (ProcessAssetUtils.DoesProcessAssetExist(processName))
             {
-                string manifestPath = $"{ProcessAssetUtils.GetProcessAssetDirectory(processName)}/{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
+                string directory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
+                Dictionary<string, byte[]> loadedFileHashes = GetFileHashes(directory);
+                string manifestPath = $"{directory}/{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
 
                 IProcessAssetManifest manifest = CreateProcessManifest(processName, manifestPath);
                 IProcessAssetStrategy assetStrategy = ReflectionUtils.CreateInstanceOfType(ReflectionUtils.GetConcreteImplementationsOf<IProcessAssetStrategy>().FirstOrDefault(type => type.FullName == manifest.AssetStrategyTypeName)) as IProcessAssetStrategy;
@@ -222,7 +228,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 string processAssetPath = ProcessAssetUtils.GetProcessAssetPath(processName);
                 byte[] processData = File.ReadAllBytes(processAssetPath);
 
-                savedFileHashes = GetFileHashes(ProcessAssetUtils.GetProcessAssetDirectory(processName));
+                savedFileHashes = loadedFileHashes;
                 SetupWatcher(processName);
 
                 IProcess process;

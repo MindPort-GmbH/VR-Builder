@@ -132,10 +132,16 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 EditorWindow[] previousWindows = PreviewWindows().ToArray();
                 foreach (EditorWindow window in previousWindows)
                 {
-                    if (((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter))
+                    var graph = (ChapterPreviewGraph)((IGraphWindow)window).Graph;
+                    if (graph.Displays(chapter))
                     {
                         if (sourceChapter != chapter)
                         {
+                            if (sourceChapter != null)
+                            {
+                                // The process was reloaded under the same chapter ID.
+                                UpdateGraph(graph, () => Reload(graph, chapter));
+                            }
                             BindChapter(window, chapter);
                         }
                         window.Focus();
