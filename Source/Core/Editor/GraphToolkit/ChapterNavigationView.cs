@@ -29,6 +29,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private static readonly Assembly Toolkit = typeof(IGraphWindow).Assembly;
         private static readonly Type NativeGraphView = Toolkit.GetType("Unity.GraphToolkit.Editor.GraphView");
         private static readonly Type NativeInspectorView = Toolkit.GetType("Unity.GraphToolkit.Editor.ModelInspectorView");
+        private static readonly FieldInfo NativeInspectorTitle = NativeInspectorView?.GetField("m_Title", Instance);
+        private static readonly FieldInfo NativeInspectorTitleField = NativeInspectorView?.GetField("m_TitleField", Instance);
         // GTK has no public API for adding controls to its node views.
         private static readonly PropertyInfo NativeNodeModel = Toolkit.GetType("Unity.GraphToolkit.Editor.NodeView")
             ?.GetProperty("NodeModel", Instance);
@@ -120,6 +122,38 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             RefreshBreadcrumbs(window, graph);
             RefreshInspectorDescription(window);
             RefreshTreeInspector(window, graph);
+            RefreshInspectorTitles(window);
+        }
+
+        private static void RefreshInspectorTitles(EditorWindow window)
+        {
+            if (!window.TryGetOverlay("gtf-inspector", out Overlay inspector) || !inspector.displayed || inspector.collapsed)
+            {
+                return;
+            }
+
+            VisualElement root = inspector.rootVisualElement;
+            bool hide = root.Q<TextField>("vrbuilder-tree-entry-name") != null ||
+                root.Q<TextField>("vr-builder-step-description") != null;
+            VisualElement nativeView = root.Query<VisualElement>().Where(element =>
+                NativeInspectorView?.IsInstanceOfType(element) == true).First();
+            if (nativeView != null)
+            {
+                SetTitleVisibility(NativeInspectorTitle?.GetValue(nativeView) as VisualElement);
+                SetTitleVisibility(NativeInspectorTitleField?.GetValue(nativeView) as VisualElement);
+            }
+
+            void SetTitleVisibility(VisualElement title)
+            {
+                const string hiddenClass = "vrbuilder-hidden-inspector-title";
+                if (title == null || title.ClassListContains(hiddenClass) == hide)
+                {
+                    return;
+                }
+
+                title.EnableInClassList(hiddenClass, hide);
+                title.style.display = hide ? new StyleEnum<DisplayStyle>(DisplayStyle.None) : StyleKeyword.Null;
+            }
         }
 
         internal static void InspectTreeEntry(Guid id)
