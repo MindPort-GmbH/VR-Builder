@@ -20,10 +20,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private const string WindowBoundsKey = "VRBuilder.GraphToolkit.ProcessEditor.WindowBounds";
         private const string FloatingWindowKey = WindowBoundsKey + ".floating";
         private const BindingFlags InternalInstance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-        private static readonly FieldInfo WindowHost = typeof(EditorWindow).GetField("m_Parent", InternalInstance);
-        private static readonly Type DockArea = typeof(EditorWindow).Assembly.GetType("UnityEditor.DockArea");
-        private static readonly MethodInfo RemoveTab = DockArea?.GetMethod("RemoveTab", InternalInstance, null,
-            new[] { typeof(EditorWindow), typeof(bool), typeof(bool) }, null);
+        private static readonly Assembly Toolkit = typeof(IGraphWindow).Assembly;
+        private static readonly Type ToolkitWindow = Toolkit.GetType("Unity.GraphToolkit.Editor.Implementation.GraphViewEditorWindowImp");
+        private static readonly PropertyInfo GraphTool = ToolkitWindow?.GetProperty("GraphTool", InternalInstance);
+        private static readonly FieldInfo GraphModel = typeof(Graph).GetField("m_Implementation", InternalInstance);
+        private static readonly Type LoadCommand = Toolkit.GetType("Unity.GraphToolkit.Editor.LoadGraphCommand");
+        private static readonly Type LoadStrategy = LoadCommand?.GetNestedType("LoadStrategies", BindingFlags.Public | BindingFlags.NonPublic);
+        private static readonly Type Diagnostics = Toolkit.GetType("Unity.GraphToolkit.CSO.Diagnostics");
         private static readonly MethodInfo CreateFloatingWindow = typeof(EditorWindow).GetMethod("CreateNewWindowForEditorWindow",
             BindingFlags.Static | BindingFlags.NonPublic, null,
             new[] { typeof(EditorWindow), typeof(bool), typeof(bool), typeof(bool) }, null);
@@ -61,7 +64,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
                 ChapterNavigationView.Attach(window);
                 ChapterCanvasMenu.Attach(window);
-                TrackWindowBounds(window, restore: false);
+                TrackWindowBounds(window);
                 IStep step = RestoreSelection(chapter);
                 GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, step);
                 viewport?.SelectStep(step?.Id);
@@ -157,18 +160,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
                 sourceChapter = chapter;
                 EditorWindow opened = PreviewWindows().FirstOrDefault(window => ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter));
-                viewport = null;
+                viewport = opened != null ? ChapterViewport.Attach(opened, chapter.Id, OnNativeStepSelected) : null;
                 if (opened != null)
                 {
-                    if (opened.docked && WantsFloatingWindow())
-                    {
-                        // Let GTK finish opening the graph before moving its views to another host.
-                        opened.rootVisualElement.schedule.Execute(AttachOpenedWindow).ExecuteLater(200);
-                    }
-                    else
-                    {
-                        AttachOpenedWindow();
-                    }
+                    TrackWindowBounds(opened);
+                    ChapterNavigationView.Attach(opened, chaptersLayout);
+                    ChapterCanvasMenu.Attach(opened);
                 }
                 foreach (EditorWindow window in previousWindows)
                 {
@@ -180,18 +177,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
                 return true;
 
-                void AttachOpenedWindow()
-                {
-                    if (opened == null || sourceChapter != chapter)
-                    {
-                        return;
-                    }
-                    TrackWindowBounds(opened, restore: true);
-                    viewport = ChapterViewport.Attach(opened, chapter.Id, OnNativeStepSelected);
-                    ChapterNavigationView.Attach(opened, chaptersLayout);
-                    ChapterCanvasMenu.Attach(opened);
-                    viewport?.SelectStep(GlobalEditorHandler.GetCurrentStep()?.Id);
-                }
             }
             catch (Exception exception)
             {
@@ -230,26 +215,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private static bool WantsFloatingWindow() =>
             EditorPrefs.HasKey(WindowBoundsKey + ".width") && EditorPrefs.GetBool(FloatingWindowKey, true);
 
-        private static void TrackWindowBounds(EditorWindow window, bool restore)
+        private static void TrackWindowBounds(EditorWindow window)
         {
-            if (restore && WantsFloatingWindow())
-            {
-                Rect bounds = new Rect(
-                    EditorPrefs.GetFloat(WindowBoundsKey + ".x"), EditorPrefs.GetFloat(WindowBoundsKey + ".y"),
-                    EditorPrefs.GetFloat(WindowBoundsKey + ".width"), EditorPrefs.GetFloat(WindowBoundsKey + ".height"));
-                object host = WindowHost?.GetValue(window);
-                if (window.docked && DockArea?.IsInstanceOfType(host) == true && RemoveTab != null && CreateFloatingWindow != null)
-                {
-                    // Follow Unity's tab drag path to move the existing graph window out of the main dock.
-                    RemoveTab.Invoke(host, new object[] { window, true, false });
-                    CreateFloatingWindow.Invoke(null, new object[] { window, false, true, true });
-                }
-                if (!window.docked)
-                {
-                    window.position = bounds;
-                }
-            }
-
             var root = window.rootVisualElement;
             root.schedule.Execute(() => RememberWindowBounds(window)).Every(250);
             root.RegisterCallback<DetachFromPanelEvent>(evt =>
@@ -321,8 +288,57 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             MigrateLegacyGraphs();
             ChapterPreviewGraph graph = Build(chapter);
+            if (WantsFloatingWindow() && !PreviewWindows().Any(window =>
+                ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter)) && TryOpenFloating(graph))
+            {
+                return true;
+            }
+
             UnityEngine.Object previewAsset = AssetDatabase.LoadMainAssetAtPath(GraphDatabase.GetGraphAssetPath(graph));
             return previewAsset != null && AssetDatabase.OpenAsset(previewAsset);
+        }
+
+        private static bool TryOpenFloating(ChapterPreviewGraph graph)
+        {
+            Type modelType = Toolkit.GetType("Unity.GraphToolkit.Editor.GraphModel");
+            Type commandType = Toolkit.GetType("Unity.GraphToolkit.CSO.ICommand");
+            if (CreateFloatingWindow == null || GraphTool == null || modelType == null ||
+                commandType == null || Diagnostics?.IsEnum != true || LoadStrategy?.IsEnum != true ||
+                GraphModel?.GetValue(graph) is not object model || !modelType.IsInstanceOfType(model))
+            {
+                return false;
+            }
+
+            var load = LoadCommand.GetConstructor(InternalInstance, null,
+                new[] { modelType, typeof(GameObject), LoadStrategy, typeof(int), typeof(string) }, null);
+            var dispatch = GraphTool.PropertyType.GetMethod("Dispatch", InternalInstance, null,
+                new[] { commandType, Diagnostics }, null);
+            if (load == null || dispatch == null)
+            {
+                return false;
+            }
+
+            // Use GTK's native graph-load command in a window that has never been docked.
+            EditorWindow window = (EditorWindow)ScriptableObject.CreateInstance(ToolkitWindow);
+            try
+            {
+                Rect bounds = new Rect(
+                    EditorPrefs.GetFloat(WindowBoundsKey + ".x"), EditorPrefs.GetFloat(WindowBoundsKey + ".y"),
+                    EditorPrefs.GetFloat(WindowBoundsKey + ".width"), EditorPrefs.GetFloat(WindowBoundsKey + ".height"));
+                window.position = bounds;
+                CreateFloatingWindow.Invoke(null, new object[] { window, false, true, true });
+                object command = load.Invoke(new[] { model, null, Activator.CreateInstance(LoadStrategy), -1, string.Empty });
+                dispatch.Invoke(GraphTool.GetValue(window), new[] { command, Activator.CreateInstance(Diagnostics) });
+                window.Focus();
+                window.position = bounds;
+                window.rootVisualElement.schedule.Execute(() => window.position = bounds);
+                return true;
+            }
+            catch
+            {
+                window.Close();
+                throw;
+            }
         }
 
         internal static ChapterPreviewGraph Build(IChapter chapter) => Build(chapter, ChapterGraphFiles.ResolvePath(chapter));
