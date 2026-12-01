@@ -389,12 +389,14 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             }
             catch (PefSyntaxException exception) when (UsesPef)
             {
-                EditorUtility.DisplayDialog("Excessive serialization depth", "It was not possible to paste the clipboard data as it contains too many nested entities.", "Ok");
+                UnityEngine.Debug.LogException(exception);
+                EditorUtility.DisplayDialog("Clipboard", "Could not read clipboard content.", "Ok");
                 return;
             }
             catch (InvalidDataException exception) when (UsesPef)
             {
-                EditorUtility.DisplayDialog("Excessive serialization depth", "It was not possible to paste the clipboard data as it contains too many nested entities.", "Ok");
+                UnityEngine.Debug.LogException(exception);
+                EditorUtility.DisplayDialog("Clipboard", "Could not read clipboard content.", "Ok");
                 return;
             }
 #pragma warning restore 168

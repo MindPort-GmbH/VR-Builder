@@ -52,8 +52,9 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private readonly Action<string> error;
 
         private readonly ConditionalWeakTable<IProcess, ProcessState> states = new ConditionalWeakTable<IProcess, ProcessState>();
-        private bool backupFailed;
-        private bool backupConfirmed;
+        // Backup flags are kept per process folder: one store serves every process, so loading or saving one process
+        // must not reset or block another.
+        private readonly Dictionary<string, BackupFlags> backupFlags = new Dictionary<string, BackupFlags>(StringComparer.Ordinal);
 
         /// <summary>
         /// Creates a store. <paramref name="confirmSave"/> is asked only when a backup failed and the author wants to save anyway.
@@ -69,14 +70,15 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
         /// <summary>
         /// Loads <c>name.mech.yaml</c> and its parts leniently, then the layout and user files. JSON is never read here.
+        /// <paramref name="readUser"/> false skips the user file, for example when a process is imported and the source's
+        /// positions must not carry over.
         /// </summary>
-        public PefLoadOutcome TryLoad(string directory, string processName, bool writeBackups = true)
+        public PefLoadOutcome TryLoad(string directory, string processName, bool writeBackups = true, bool readUser = true)
         {
             if (directory == null) throw new ArgumentNullException(nameof(directory));
             if (processName == null) throw new ArgumentNullException(nameof(processName));
 
-            backupFailed = false;
-            backupConfirmed = false;
+            ResetBackupFlags(directory);
 
             string rootName = processName + RootSuffix;
             string layoutName = processName + LayoutSuffix;
@@ -94,10 +96,10 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 error(rootName + " cannot be read: " + exception.Message);
                 if (writeBackups)
                 {
-                    backupFailed = true;
+                    MarkBackupFailed(directory);
                 }
 
-                return new PefLoadOutcome(null, true, backupFailed);
+                return new PefLoadOutcome(null, true, BackupFailed(directory));
             }
 
             if (rootBytes == null)
@@ -145,7 +147,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     TryBackup(directory, rootName, rootBytes, folderNames);
                 }
 
-                return new PefLoadOutcome(null, true, backupFailed);
+                return new PefLoadOutcome(null, true, BackupFailed(directory));
             }
 
             PefReadResult read = editorRead.Read;
@@ -163,11 +165,11 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             IProcess process = editorRead.Process;
             if (process == null)
             {
-                return new PefLoadOutcome(null, true, backupFailed);
+                return new PefLoadOutcome(null, true, BackupFailed(directory));
             }
 
             PefLayoutReadResult layout = ReadLayout(directory, layoutName, read);
-            PefUserReadResult user = ReadUser(directory, userName, read);
+            PefUserReadResult user = readUser ? ReadUser(directory, userName, read) : PefUserFile.Read(null, userName, read);
             foreach (PefDiagnostic diagnostic in layout.Diagnostics)
             {
                 Report(new[] { diagnostic.ToString() }, diagnostic.IsError);
@@ -186,22 +188,31 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             state.Cells = cells;
             state.UserState = user.State;
 
-            return new PefLoadOutcome(process, true, backupFailed);
+            return new PefLoadOutcome(process, true, BackupFailed(directory));
         }
 
         /// <summary>
         /// Carries a failed backup from a JSON fallback into this store, so the fallback's save is refused until confirmed.
         /// </summary>
-        public void AdoptFallback(IProcess process, bool backupFailed)
+        public void AdoptFallback(string directory, IProcess process, bool backupFailed)
         {
+            if (directory == null) throw new ArgumentNullException(nameof(directory));
             if (process == null) throw new ArgumentNullException(nameof(process));
             if (backupFailed)
             {
-                this.backupFailed = true;
-                backupConfirmed = false;
+                MarkBackupFailed(directory);
             }
 
             GetOrCreate(process);
+        }
+
+        /// <summary>
+        /// Forgets the backup state of the process folder <paramref name="directory"/>, for example after the folder was deleted.
+        /// </summary>
+        public void Forget(string directory)
+        {
+            if (directory == null) throw new ArgumentNullException(nameof(directory));
+            backupFlags.Remove(KeyOf(directory));
         }
 
         /// <summary>
@@ -223,13 +234,20 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             string name = ProcessNameOf(process, directory);
             string rootName = name + RootSuffix;
 
+            string nameRefusal = PefProcessFileNames.ProcessNameRefusal(name);
+            if (nameRefusal != null)
+            {
+                error("The process was not saved: " + nameRefusal);
+                return false;
+            }
+
             if (!PositionsAreFinite(process))
             {
                 error("The process was not saved because a step has a position that is not a finite number.");
                 return false;
             }
 
-            if (backupFailed && !backupConfirmed)
+            if (BackupFailed(directory) && !BackupConfirmed(directory))
             {
                 bool allowed = confirmSave("Save without a backup", "A backup of a mechanics file could not be written. Save anyway?");
                 if (!allowed)
@@ -238,7 +256,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     return false;
                 }
 
-                backupConfirmed = true;
+                MarkBackupConfirmed(directory);
             }
 
             List<PefPart> previouslyListed = pef.FormRecordOf(process)?.Parts.ToList() ?? new List<PefPart>();
@@ -277,11 +295,6 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return false;
             }
 
-            if (!TryWrite(directory, name + LayoutSuffix, layoutBytes))
-            {
-                return false;
-            }
-
             byte[] userBytes;
             try
             {
@@ -293,10 +306,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return false;
             }
 
-            if (!TryWrite(directory, name + UserSuffix, userBytes))
+            // Layout, user, parts, then the root last: a root that is not written keeps the old process loadable.
+            var writes = new List<KeyValuePair<string, byte[]>>
             {
-                return false;
-            }
+                new KeyValuePair<string, byte[]>(name + LayoutSuffix, layoutBytes),
+                new KeyValuePair<string, byte[]>(name + UserSuffix, userBytes),
+            };
 
             var writtenNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, byte[]> pair in written.Written.Files)
@@ -307,13 +322,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
 
                 writtenNames.Add(pair.Key);
-                if (!TryWrite(directory, pair.Key, pair.Value))
-                {
-                    return false;
-                }
+                writes.Add(pair);
             }
 
-            if (!TryWrite(directory, rootName, written.Written.Files[rootName]))
+            writes.Add(new KeyValuePair<string, byte[]>(rootName, written.Written.Files[rootName]));
+
+            if (!WriteAllOrRestore(directory, writes))
             {
                 return false;
             }
@@ -329,13 +343,74 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     }
                     catch (Exception exception)
                     {
-                        error(part.FileName + " was not deleted: " + exception.Message);
-                        return false;
+                        // The root is already saved and no longer lists this part, so the save stands; the file is only left behind.
+                        warn(part.FileName + " was not deleted and is left on disk: " + exception.Message);
                     }
                 }
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Writes <paramref name="writes"/> in order. When one write fails, the files already written are put back: their previous
+        /// bytes are restored, or new files are deleted. Returns false after reporting the failure.
+        /// </summary>
+        private bool WriteAllOrRestore(string directory, List<KeyValuePair<string, byte[]>> writes)
+        {
+            var previous = new List<byte[]>(writes.Count);
+            foreach (KeyValuePair<string, byte[]> write in writes)
+            {
+                try
+                {
+                    previous.Add(files.ReadOrNull(Combine(directory, write.Key)));
+                }
+                catch (Exception exception)
+                {
+                    error(write.Key + " was not written: " + exception.Message);
+                    return false;
+                }
+            }
+
+            for (int index = 0; index < writes.Count; index++)
+            {
+                try
+                {
+                    files.Write(Combine(directory, writes[index].Key), writes[index].Value);
+                }
+                catch (Exception exception)
+                {
+                    error(writes[index].Key + " was not written: " + exception.Message);
+                    RestorePrevious(directory, writes, previous, index);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private void RestorePrevious(string directory, List<KeyValuePair<string, byte[]>> writes, List<byte[]> previous, int failedIndex)
+        {
+            // The failed file itself is not touched: a write that threw did not change it.
+            for (int index = failedIndex - 1; index >= 0; index--)
+            {
+                string path = Combine(directory, writes[index].Key);
+                try
+                {
+                    if (previous[index] == null)
+                    {
+                        files.Delete(path);
+                    }
+                    else
+                    {
+                        files.Write(path, previous[index]);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    error(writes[index].Key + " could not be restored after a failed save: " + exception.Message);
+                }
+            }
         }
 
         #region Reading
@@ -635,7 +710,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 if (unreadableParts.Contains(partName))
                 {
                     error(partName + " could not be backed up because it cannot be read.");
-                    backupFailed = true;
+                    MarkBackupFailed(directory);
                 }
                 else if (damaged && bytes != null)
                 {
@@ -694,7 +769,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 catch (Exception exception)
                 {
                     error(fileName + " could not be backed up: " + exception.Message);
-                    backupFailed = true;
+                    MarkBackupFailed(directory);
                     return;
                 }
 
@@ -709,7 +784,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
 
             error(fileName + " could not be backed up: no free backup name was found.");
-            backupFailed = true;
+            MarkBackupFailed(directory);
         }
 
         private List<string> ListNames(string directory)
@@ -728,18 +803,46 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
         #region Writing
 
-        private bool TryWrite(string directory, string fileName, byte[] bytes)
+        private static string KeyOf(string directory)
         {
-            try
+            return directory.Replace('\\', '/').TrimEnd('/');
+        }
+
+        private bool BackupFailed(string directory)
+        {
+            return backupFlags.TryGetValue(KeyOf(directory), out BackupFlags flags) && flags.Failed;
+        }
+
+        private bool BackupConfirmed(string directory)
+        {
+            return backupFlags.TryGetValue(KeyOf(directory), out BackupFlags flags) && flags.Confirmed;
+        }
+
+        private void MarkBackupFailed(string directory)
+        {
+            FlagsOf(directory).Failed = true;
+        }
+
+        private void MarkBackupConfirmed(string directory)
+        {
+            FlagsOf(directory).Confirmed = true;
+        }
+
+        private void ResetBackupFlags(string directory)
+        {
+            backupFlags.Remove(KeyOf(directory));
+        }
+
+        private BackupFlags FlagsOf(string directory)
+        {
+            string key = KeyOf(directory);
+            if (!backupFlags.TryGetValue(key, out BackupFlags flags))
             {
-                files.Write(Combine(directory, fileName), bytes);
-                return true;
+                flags = new BackupFlags();
+                backupFlags[key] = flags;
             }
-            catch (Exception exception)
-            {
-                error(fileName + " was not written: " + exception.Message);
-                return false;
-            }
+
+            return flags;
         }
 
         #endregion
@@ -792,6 +895,13 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private static string Combine(string directory, string fileName)
         {
             return (directory ?? string.Empty).TrimEnd('/', '\\') + "/" + fileName;
+        }
+
+        private sealed class BackupFlags
+        {
+            public bool Failed { get; set; }
+
+            public bool Confirmed { get; set; }
         }
 
         private sealed class ProcessState

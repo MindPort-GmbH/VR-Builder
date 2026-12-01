@@ -21,6 +21,8 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private const int WriteRetryDelayMilliseconds = 25;
         private const int SharingViolationHResult = unchecked((int)0x80070020);
         private const int LockViolationHResult = unchecked((int)0x80070021);
+        private const int UnableToRemoveReplacedHResult = unchecked((int)0x80070497);
+        private const int UnableToMoveReplacementHResult = unchecked((int)0x80070498);
 
         private static readonly string ProjectRoot = Directory.GetParent(Application.dataPath).FullName;
 
@@ -49,17 +51,76 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             string fullPath = FullPath(path);
             EnsureParentDirectory(fullPath);
 
-            // Unity can hold a read handle on a process file while saving a prefab. Share reads and
-            // retry a transient lock so that save is not lost to a momentary sharing violation.
+            // The bytes go to a temp file first and then replace the target, so a failed or interrupted write
+            // never leaves a truncated process file behind.
+            try
+            {
+                RetryOnTransientLock(() => ReplaceFile(fullPath, data));
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                // The target could not be replaced, for example because another handle lacks delete sharing. Write it in
+                // place as the save did before, so the save does not fail. The temp file was already removed.
+                RetryOnTransientLock(() => WriteInPlace(fullPath, data));
+            }
+        }
+
+        private static void WriteInPlace(string fullPath, byte[] data)
+        {
+            using (FileStream stream = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+            {
+                stream.Write(data, 0, data.Length);
+            }
+        }
+
+        /// <summary>
+        /// Writes <paramref name="data"/> to a temp file beside <paramref name="fullPath"/>, then moves it over the target.
+        /// The temp file is removed when the replace does not happen.
+        /// </summary>
+        private static void ReplaceFile(string fullPath, byte[] data)
+        {
+            string temp = fullPath + ".tmp-" + Guid.NewGuid().ToString("N");
+            bool replaced = false;
+
+            try
+            {
+                using (FileStream stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(data, 0, data.Length);
+                    stream.Flush(true);
+                }
+
+                if (File.Exists(fullPath))
+                {
+                    File.Replace(temp, fullPath, null);
+                }
+                else
+                {
+                    File.Move(temp, fullPath);
+                }
+
+                replaced = true;
+            }
+            finally
+            {
+                if (replaced == false)
+                {
+                    TryDelete(temp);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Runs <paramref name="action"/>, retrying a transient lock a few times. Unity can hold a handle on a process file while
+        /// saving a prefab, so a momentary sharing violation must not lose the save.
+        /// </summary>
+        private static void RetryOnTransientLock(Action action)
+        {
             for (int attempt = 0; ; attempt++)
             {
                 try
                 {
-                    using (FileStream stream = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
-                    {
-                        stream.Write(data, 0, data.Length);
-                    }
-
+                    action();
                     return;
                 }
                 catch (IOException exception) when (attempt < WriteAttempts - 1 && IsTransientLock(exception))
@@ -69,9 +130,26 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+                // The temp file is left behind only when the file system refuses the delete; the target is untouched.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Same as above.
+            }
+        }
+
         private static bool IsTransientLock(IOException exception)
         {
-            if (exception.HResult == SharingViolationHResult || exception.HResult == LockViolationHResult)
+            if (exception.HResult == SharingViolationHResult || exception.HResult == LockViolationHResult
+                || exception.HResult == UnableToRemoveReplacedHResult || exception.HResult == UnableToMoveReplacementHResult)
             {
                 return true;
             }
@@ -94,10 +172,13 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
             EnsureParentDirectory(fullPath);
 
-            using (FileStream stream = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write))
+            RetryOnTransientLock(() =>
             {
-                stream.Write(data, 0, data.Length);
-            }
+                using (FileStream stream = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write))
+                {
+                    stream.Write(data, 0, data.Length);
+                }
+            });
 
             return true;
         }
@@ -140,13 +221,55 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 throw new FileNotFoundException($"Source file not found: {source}", sourcePath);
             }
 
+            // On a case-insensitive file system a case-only rename (Foo.yaml -> foo.yaml) names the source itself, so the
+            // existence check below would refuse it. Move through a temp name instead.
+            if (IsCaseOnlyRename(sourcePath, targetPath))
+            {
+                MoveCaseOnly(sourcePath, targetPath);
+                return;
+            }
+
             if (File.Exists(targetPath) || Directory.Exists(targetPath))
             {
                 throw new IOException($"Target already exists: {target}");
             }
 
             EnsureParentDirectory(targetPath);
-            File.Move(sourcePath, targetPath);
+            RetryOnTransientLock(() => File.Move(sourcePath, targetPath));
+        }
+
+        /// <summary>
+        /// True when the target differs from the source only in letter case and no other file in the folder carries the target
+        /// name exactly, so the two paths can only be the same file on a case-insensitive file system.
+        /// </summary>
+        private static bool IsCaseOnlyRename(string sourcePath, string targetPath)
+        {
+            if (string.Equals(sourcePath, targetPath, StringComparison.Ordinal)
+                || string.Equals(sourcePath, targetPath, StringComparison.OrdinalIgnoreCase) == false)
+            {
+                return false;
+            }
+
+            string targetName = Path.GetFileName(targetPath);
+            string folder = Path.GetDirectoryName(targetPath);
+            return Directory.GetFiles(folder)
+                .Any(file => string.Equals(Path.GetFileName(file), targetName, StringComparison.Ordinal)) == false;
+        }
+
+        private static void MoveCaseOnly(string sourcePath, string targetPath)
+        {
+            string temp = sourcePath + ".case-" + Guid.NewGuid().ToString("N");
+
+            RetryOnTransientLock(() => File.Move(sourcePath, temp));
+            try
+            {
+                RetryOnTransientLock(() => File.Move(temp, targetPath));
+            }
+            catch (Exception)
+            {
+                RetryOnTransientLock(() => File.Move(temp, sourcePath));
+                throw;
+            }
         }
 
         private static string FullPath(string path)

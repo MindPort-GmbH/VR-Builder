@@ -71,6 +71,10 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             if (ProcessAssetUtils.DoesProcessAssetExist(processName))
             {
                 Directory.Delete(ProcessAssetUtils.GetProcessAssetDirectory(processName), true);
+                if (UsesPef)
+                {
+                    GetPefStore().Forget(ProcessAssetUtils.GetProcessAssetDirectory(processName));
+                }
                 AssetDatabase.Refresh();
             }
         }
@@ -365,7 +369,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return null;
             }
 
-            GetPefStore().AdoptFallback(fallback, outcome.BackupFailed);
+            GetPefStore().AdoptFallback(processDirectory, fallback, outcome.BackupFailed);
             savedFileHashes = GetFileHashes(processDirectory);
             SetupWatcher(processName);
             return fallback;
@@ -757,7 +761,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
 
                 return Directory.GetFiles(directory, "*.yaml")
-                    .Where(file => Path.GetFileName(file).IndexOf(".bak", StringComparison.OrdinalIgnoreCase) < 0)
+                    .Where(file => PefProcessFileNames.IsBackupFileName(Path.GetFileName(file)) == false)
                     .ToDictionary(file => file.Replace('\\', '/'), file => PefExternalChange.DigestOf(file, ReadFileOrNull));
             }
 

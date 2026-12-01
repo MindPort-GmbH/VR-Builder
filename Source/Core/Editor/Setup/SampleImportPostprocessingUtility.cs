@@ -151,16 +151,6 @@ namespace VRBuilder.Core.Editor.Setup
                 return null;
             }
 
-            foreach (string fileName in fileNames)
-            {
-                if (!fileName.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) &&
-                    !fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                {
-                    error = $"Process file '{fileName}' is not a text file.";
-                    return null;
-                }
-            }
-
             return fileNames;
         }
 

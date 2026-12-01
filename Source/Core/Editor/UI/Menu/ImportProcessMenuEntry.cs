@@ -61,9 +61,10 @@ namespace VRBuilder.Core.Editor.Menu
         }
 
         /// <summary>
-        /// Imports a V5 YAML process root. The source is only read, never backed up: an import from outside the project must not write
-        /// files beside the source (plan W51b). When the target name is already taken, the root, its listed parts and its layout are
-        /// copied into the target folder; otherwise the usual import with its collision renaming is used.
+        /// Imports a V5 YAML process root. The source is only read, never written (plan W51b). The parts the root lists are checked
+        /// first, so a part name that leaves the folder is refused before anything is read. The process is then saved under a free
+        /// name: a taken name gets " 1", " 2", ... and the existing process is never overwritten. The user file of the source is not
+        /// imported.
         /// </summary>
         private static void ImportPefRoot(string path, IProcessSerializer serializer)
         {
@@ -81,6 +82,16 @@ namespace VRBuilder.Core.Editor.Menu
                 return;
             }
 
+            if (PefProcessFileNames.SampleCopyFileNames(
+                rootFileName,
+                rootBytes,
+                name => File.Exists(Path.Combine(sourceDirectory, name)),
+                out string error) == null)
+            {
+                UnityEngine.Debug.LogError($"The YAML process '{path}' could not be imported: {error}");
+                return;
+            }
+
             PefProcessStore store = new PefProcessStore(
                 serializer,
                 new PefFileSystem(),
@@ -88,46 +99,24 @@ namespace VRBuilder.Core.Editor.Menu
                 message => UnityEngine.Debug.LogWarning(message),
                 message => UnityEngine.Debug.LogError(message));
 
-            PefLoadOutcome outcome = store.TryLoad(sourceDirectory, PefProcessFileNames.RootProcessName(rootFileName), writeBackups: false);
+            PefLoadOutcome outcome = store.TryLoad(
+                sourceDirectory, PefProcessFileNames.RootProcessName(rootFileName), writeBackups: false, readUser: false);
             if (outcome.Process == null)
             {
                 UnityEngine.Debug.LogError($"The YAML process '{path}' could not be imported.");
                 return;
             }
 
-            string targetDirectory = ProcessAssetUtils.GetProcessAssetDirectory(outcome.Process.Data.Name);
-            if (PefProcessFileNames.ProcessExists(targetDirectory, outcome.Process.Data.Name, File.Exists) == false)
+            string requestedName = outcome.Process.Data.Name;
+            string freeName = PefProcessFileNames.FreeProcessName(requestedName, ProcessAssetUtils.DoesProcessAssetExist);
+            if (freeName != requestedName)
             {
-                ProcessAssetManager.Import(outcome.Process);
-                return;
+                outcome.Process.Data.SetName(freeName);
+                UnityEngine.Debug.LogWarning($"We detected a name collision while importing process \"{requestedName}\". We have renamed it to \"{freeName}\" before importing.");
             }
 
-            List<string> filesToCopy = PefProcessFileNames.SampleCopyFileNames(
-                rootFileName,
-                rootBytes,
-                name => File.Exists(Path.Combine(sourceDirectory, name)),
-                out string error);
-
-            if (filesToCopy == null)
-            {
-                UnityEngine.Debug.LogError($"The YAML process '{path}' could not be imported: {error}");
-                return;
-            }
-
-            try
-            {
-                Directory.CreateDirectory(targetDirectory);
-                foreach (string fileName in filesToCopy)
-                {
-                    File.Copy(Path.Combine(sourceDirectory, fileName), Path.Combine(targetDirectory, fileName), true);
-                }
-
-                AssetDatabase.Refresh();
-            }
-            catch (Exception exception)
-            {
-                UnityEngine.Debug.LogError($"{exception.GetType().Name} occured while trying to import '{path}'\n\n{exception.StackTrace}");
-            }
+            ProcessAssetManager.Import(outcome.Process);
+            AssetDatabase.Refresh();
         }
 
         private static List<IProcessSerializer> GetFittingSerializer(string format)
