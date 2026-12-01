@@ -56,7 +56,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             RevertableChangesHandler.Do(command);
-            window.Repaint();
+            if (window != null)
+            {
+                window.Repaint();
+            }
         }
 
         internal static bool Save(ChapterPreviewGraph graph, IChapter chapter, bool onlyIfModified = false)

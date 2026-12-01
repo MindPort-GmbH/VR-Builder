@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Unity.GraphToolkit.Editor;
+using UnityEditor;
 using UnityEditor.Overlays;
 using UnityEngine;
 using UnityEngine.UIElements;
 using VRBuilder.Core.Behaviors;
+using VRBuilder.Core.Editor.Configuration;
+using VRBuilder.Core.Editor.UI.Windows;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
@@ -25,17 +28,159 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         public override VisualElement CreatePanelContent()
         {
+            VisualElement panel = new VisualElement();
+            panel.style.flexGrow = 1;
+            Button manage = new Button { name = "vrbuilder-manage-process" };
+            manage.clicked += () => ShowManagementMenu(manage, ActiveRoot()?.Id ?? Guid.Empty);
+            panel.Add(manage);
             ChaptersTree tree = new ChaptersTree(id => ChapterNavigationToolbar.RequestChapter(
                 (containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph, GlobalEditorHandler.GetCurrentProcess(), id),
-                id => ChapterNavigationView.InspectTreeEntry(id));
+                id => ChapterNavigationView.InspectTreeEntry(id), ShowChapterMenu);
+            panel.Add(tree);
+            Foldout overview = new Foldout { text = "Connection overview", value = false, name = "vrbuilder-connection-overview" };
+            Label overviewText = new Label();
+            overviewText.style.whiteSpace = WhiteSpace.Normal;
+            ScrollView connections = new ScrollView();
+            connections.style.maxHeight = 120;
+            connections.Add(overviewText);
+            overview.Add(connections);
+            panel.Add(overview);
             Refresh();
-            tree.schedule.Execute(Refresh).Every(500);
-            return tree;
+            panel.schedule.Execute(Refresh).Every(250);
+            return panel;
 
             void Refresh()
             {
                 IChapter active = ((containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph)?.GetActiveChapter();
-                tree.Refresh(active == null ? null : GlobalEditorHandler.GetCurrentProcess(), active);
+                IProcess process = active == null ? null : GlobalEditorHandler.GetCurrentProcess();
+                tree.Refresh(process, active);
+                manage.text = (process?.Data.Name ?? "Process") + " ▾";
+                manage.tooltip = "Manage process and chapters";
+                manage.SetEnabled(process != null && !EditorApplication.isPlayingOrWillChangePlaymode);
+                int index = process?.Data.Chapters.IndexOf(ActiveRoot()) ?? -1;
+                overview.style.display = index >= 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                if (overview.value && index >= 0)
+                {
+                    overviewText.text = FormatConnections("Incoming", ProcessMenuView.GetIncomingConnections(process, index), "Previous Chapter") +
+                        "\n" + FormatConnections("Outgoing", ProcessMenuView.GetOutgoingConnections(process, index), "Next Chapter");
+                }
+
+                string FormatConnections(string heading, IDictionary<Guid, int> counts, string implicitName)
+                {
+                    return heading + (counts.Count == 0 ? "\nNone" : "\n" + string.Join("\n", counts.Select(pair =>
+                        (process.Data.Chapters.FirstOrDefault(chapter => chapter.Id == pair.Key)?.Data.Name ?? implicitName) + $" ({pair.Value})")));
+                }
+            }
+        }
+
+        private IChapter ActiveRoot()
+        {
+            IChapter chapter = ((containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph)?.GetActiveChapter();
+            return chapter == null ? null :
+                ChapterNavigationToolbar.ResolveChapterRoute(GlobalEditorHandler.GetCurrentProcess(), chapter.Id)?.FirstOrDefault();
+        }
+
+        private void ShowChapterMenu(VisualElement anchor, Guid id)
+        {
+            if (GlobalEditorHandler.GetCurrentProcess()?.Data.Chapters.Any(chapter => chapter.Id == id) == true)
+            {
+                ShowManagementMenu(anchor, id);
+            }
+        }
+
+        private void ShowManagementMenu(VisualElement anchor, Guid chapterId)
+        {
+            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            if (process == null || EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                return;
+            }
+
+            var menu = new GenericMenu();
+            menu.AddItem(new GUIContent("Rename Process…"), false, () =>
+            {
+                if (((containerWindow as IGraphWindow)?.Graph as ChapterPreviewGraph)?.GetActiveChapter() is IChapter active &&
+                    GlobalEditorHandler.GetCurrentProcess() == process &&
+                    ProcessGraphCommands.Save((ChapterPreviewGraph)((IGraphWindow)containerWindow).Graph, active, onlyIfModified: true))
+                {
+                    Rect rect = anchor.worldBound;
+                    rect.position += containerWindow.position.position + new Vector2(0, rect.height);
+                    rect.width = Mathf.Max(180, rect.width);
+                    RenameProcessPopup.Open(process, rect, Vector2.zero, containerWindow);
+                }
+            });
+            menu.AddItem(new GUIContent("Add Chapter"), false, () =>
+                ProcessGraphCommands.Apply(containerWindow, ChapterManagement.CreateAddCommand));
+            IChapter chapter = process.Data.Chapters.FirstOrDefault(item => item.Id == chapterId);
+            if (chapter != null)
+            {
+                int index = process.Data.Chapters.IndexOf(chapter);
+                menu.AddSeparator(string.Empty);
+                menu.AddItem(new GUIContent("Duplicate Chapter"), false, () =>
+                    ProcessGraphCommands.Apply(containerWindow, (ChapterPreviewGraph graph, IChapter active, out string message) =>
+                        ChapterManagement.CreateDuplicateCommand(graph, active, chapter, out message)));
+                AddMove("Move Chapter Up", -1, index > 0);
+                AddMove("Move Chapter Down", 1, index + 1 < process.Data.Chapters.Count);
+                if (process.Data.Chapters.Count <= 1)
+                {
+                    menu.AddDisabledItem(new GUIContent("Delete Chapter…"));
+                }
+                else
+                {
+                    menu.AddItem(new GUIContent("Delete Chapter…"), false, () => ConfirmDelete(process, chapter));
+                }
+            }
+            menu.ShowAsContext();
+
+            void AddMove(string label, int direction, bool enabled)
+            {
+                GUIContent item = new GUIContent(label);
+                if (enabled)
+                {
+                    menu.AddItem(item, false, () =>
+                        ProcessGraphCommands.Apply(containerWindow, (ChapterPreviewGraph graph, IChapter active, out string message) =>
+                            ChapterManagement.CreateMoveCommand(chapter, direction, out message)));
+                }
+                else
+                {
+                    menu.AddDisabledItem(item);
+                }
+            }
+        }
+
+        private void ConfirmDelete(IProcess process, IChapter chapter)
+        {
+            string[] affected = ChapterManagement.GetAffectedEndChapters(process, chapter).ToArray();
+            if (affected.Length == 0)
+            {
+                if (EditorUtility.DisplayDialog("Delete Chapter", $"Delete “{chapter.Data.Name}” and its Steps?", "Delete", "Cancel"))
+                {
+                    Delete(null);
+                }
+                return;
+            }
+
+            if (!EditorUtility.DisplayDialog("Choose a Replacement Chapter",
+                "The following End Chapter nodes will be retargeted:\n\n" + string.Join("\n", affected), "Choose Replacement", "Cancel"))
+            {
+                return;
+            }
+            var replacements = new GenericMenu();
+            for (int index = 0; index < process.Data.Chapters.Count; index++)
+            {
+                IChapter replacement = process.Data.Chapters[index];
+                if (replacement != chapter)
+                {
+                    replacements.AddItem(new GUIContent($"{index + 1}. {(replacement.Data.Name ?? string.Empty).Replace('/', '∕')}"),
+                        false, () => Delete(replacement));
+                }
+            }
+            replacements.ShowAsContext();
+
+            void Delete(IChapter replacement)
+            {
+                ProcessGraphCommands.Apply(containerWindow, (ChapterPreviewGraph graph, IChapter active, out string message) =>
+                    ChapterManagement.CreateDeleteCommand(graph, active, chapter, replacement, out message));
             }
         }
     }
@@ -49,10 +194,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private readonly Action<Guid> inspect;
         private (Guid Id, string Name, int Depth)[] chapters = Array.Empty<(Guid, string, int)>();
         private readonly HashSet<Guid> steps = new HashSet<Guid>();
+        private object validationReport;
         private Guid inspectedStep;
         private int activeRow = -1;
 
-        internal ChaptersTree(Action<Guid> requestChapter, Action<Guid> inspect = null)
+        internal ChaptersTree(Action<Guid> requestChapter, Action<Guid> inspect = null, Action<VisualElement, Guid> manage = null)
         {
             this.requestChapter = requestChapter;
             this.inspect = inspect;
@@ -64,6 +210,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 Label label = new Label();
                 label.RegisterCallback<PointerDownEvent>(evt =>
                 {
+                    if (evt.button == 1 && label.userData is Guid menuId)
+                    {
+                        manage?.Invoke(label, menuId);
+                    }
                     if (evt.button == 0 && activeRow >= 0 && label.userData is Guid id && chapters[activeRow].Id == id)
                     {
                         inspect?.Invoke(id);
@@ -76,6 +226,19 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 var row = GetItemDataForIndex<(Guid Id, string Name, int Depth)>(index);
                 ((Label)element).text = row.Name;
                 element.userData = row.Id;
+                IProcess process = GlobalEditorHandler.GetCurrentProcess();
+                IChapter chapter = row.Depth == 0 ? process?.Data.Chapters.FirstOrDefault(item => item.Id == row.Id) : null;
+                var validation = EditorConfigurator.Instance.Validation;
+                if (chapter != null && validation.IsAllowedToValidate() && validation.LastReport != null &&
+                    validation.LastReport.GetEntriesFor(validation.ContextResolver.FindContext(chapter.Data, process)).Count > 0)
+                {
+                    ((Label)element).text = "⚠ " + row.Name;
+                    element.tooltip = "This chapter has process validation findings.";
+                }
+                else
+                {
+                    element.tooltip = string.Empty;
+                }
             };
             selectionChanged += NavigateSelected;
         }
@@ -100,6 +263,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 int index = 0;
                 SetRootItems(BuildTree(0, ref index));
                 ExpandAll();
+            }
+            object report = process == null ? null : EditorConfigurator.Instance.Validation.LastReport;
+            if (!ReferenceEquals(report, validationReport))
+            {
+                validationReport = report;
+                RefreshItems();
             }
 
             if (changed || activeRow != selected)
