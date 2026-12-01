@@ -22,41 +22,51 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private const BindingFlags NativeMembers = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         private static readonly FieldInfo NativeGraphModel = typeof(Graph).GetField("m_Implementation", NativeMembers);
 
-        internal static string FindPath(Guid chapterId)
+        internal static string ProcessFolder(string processName)
         {
-            return Paths(Folder).Concat(Paths(LegacyFolder)).FirstOrDefault(path =>
+            if (string.IsNullOrWhiteSpace(processName) || processName is "." or ".." ||
+                processName.Contains('/') || processName.Contains('\\'))
+            {
+                throw new IOException("The process name cannot be used as a Graph Toolkit folder.");
+            }
+            return $"{Folder}/{processName}";
+        }
+
+        internal static string FindPath(string processName, Guid chapterId)
+        {
+            return Paths(ProcessFolder(processName)).FirstOrDefault(path =>
                 GraphDatabase.LoadGraph<ChapterPreviewGraph>(path)?.ChapterId == chapterId);
         }
 
-        internal static string ResolvePath(IChapter chapter)
+        internal static string ResolvePath(string processName, IChapter chapter)
         {
-            EnsureFolder();
-            string current = FindPath(chapter.Id);
-            string target = AvailablePath(chapter.Data.Name, current);
+            string folder = ProcessFolder(processName);
+            EnsureFolder(folder);
+            string current = FindPath(processName, chapter.Id);
+            string target = AvailablePath(folder, chapter.Data.Name, current);
             Move(current, target);
             return target;
         }
 
-        internal static void Rename(Guid chapterId, string name)
+        internal static void Rename(string processName, Guid chapterId, string name)
         {
-            string current = FindPath(chapterId);
+            string current = FindPath(processName, chapterId);
             if (current != null)
             {
-                EnsureFolder();
-                Move(current, AvailablePath(name, current));
+                Move(current, AvailablePath(ProcessFolder(processName), name, current));
             }
         }
 
         /// <summary>Copies annotations into new chapter graph assets and reuses an existing cache on redo.</summary>
-        internal static void CopyAnnotations(IEnumerable<(IChapter Source, IChapter Duplicate)> chapters)
+        internal static void CopyAnnotations(string processName, IEnumerable<(IChapter Source, IChapter Duplicate)> chapters)
         {
             var created = new List<string>();
             try
             {
                 foreach ((IChapter source, IChapter duplicate) in chapters)
                 {
-                    string sourcePath = FindPath(source.Id);
-                    if (sourcePath == null || FindPath(duplicate.Id) != null)
+                    string sourcePath = FindPath(processName, source.Id);
+                    if (sourcePath == null || FindPath(processName, duplicate.Id) != null)
                     {
                         continue;
                     }
@@ -71,8 +81,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                         continue;
                     }
 
-                    EnsureFolder();
-                    string targetPath = AvailablePath(duplicate.Data.Name, null);
+                    string folder = ProcessFolder(processName);
+                    string targetPath = AvailablePath(folder, duplicate.Data.Name, null);
                     created.Add(targetPath);
                     var target = GraphDatabase.CreateGraph<ChapterPreviewGraph>(targetPath)
                         ?? throw new IOException($"Could not create chapter graph '{targetPath}'.");
@@ -140,26 +150,27 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        internal static void MigrateLegacyGraphs(IEnumerable<IChapter> chapters)
+        internal static void MigrateLegacyGraphs(string processName, IEnumerable<IChapter> chapters)
         {
-            string[] legacy = Paths(LegacyFolder).ToArray();
+            string[] legacy = Paths(Folder).Concat(Paths(LegacyFolder)).ToArray();
             if (legacy.Length == 0)
             {
                 return;
             }
 
-            EnsureFolder();
+            string folder = ProcessFolder(processName);
             var names = chapters.GroupBy(chapter => chapter.Id).ToDictionary(group => group.Key, group => group.First().Data.Name);
             foreach (string current in legacy)
             {
-                string stem = Path.GetFileNameWithoutExtension(current);
-                if (!Guid.TryParseExact(stem, "N", out Guid id) || !names.TryGetValue(id, out string name))
+                Guid id = GraphDatabase.LoadGraph<ChapterPreviewGraph>(current)?.ChapterId ?? Guid.Empty;
+                if (!names.TryGetValue(id, out string name) || FindPath(processName, id) != null)
                 {
                     continue;
                 }
                 try
                 {
-                    Move(current, AvailablePath(name, current));
+                    EnsureFolder(folder);
+                    Move(current, AvailablePath(folder, name, current));
                 }
                 catch (IOException exception)
                 {
@@ -173,6 +184,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
+        internal static void RenameProcessFolder(string oldName, string newName)
+        {
+            string current = ProcessFolder(oldName);
+            if (AssetDatabase.IsValidFolder(current))
+            {
+                Move(current, ProcessFolder(newName));
+            }
+        }
+
         private static IEnumerable<string> Paths(string folder)
         {
             return Directory.Exists(folder)
@@ -181,10 +201,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 : Enumerable.Empty<string>();
         }
 
-        private static void EnsureFolder()
+        private static void EnsureFolder(string destination)
         {
             string parent = "Assets";
-            foreach (string part in Folder.Split('/').Skip(1))
+            foreach (string part in destination.Split('/').Skip(1))
             {
                 string folder = $"{parent}/{part}";
                 if (!AssetDatabase.IsValidFolder(folder))
@@ -199,18 +219,18 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        private static string AvailablePath(string name, string current)
+        private static string AvailablePath(string folder, string name, string current)
         {
             string stem = FileStem(name);
-            var occupied = Directory.EnumerateFileSystemEntries(Folder)
-                .Select(path => $"{Folder}/{Path.GetFileName(path)}")
+            var occupied = Directory.EnumerateFileSystemEntries(folder)
+                .Select(path => $"{folder}/{Path.GetFileName(path)}")
                 .Where(path => path != current && path != current + ".meta")
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            string target = $"{Folder}/{stem}{Extension}";
+            string target = $"{folder}/{stem}{Extension}";
             for (int suffix = 1; occupied.Contains(target) || occupied.Contains(target + ".meta"); suffix++)
             {
-                target = $"{Folder}/{stem}.{suffix.ToString(CultureInfo.InvariantCulture)}{Extension}";
+                target = $"{folder}/{stem}.{suffix.ToString(CultureInfo.InvariantCulture)}{Extension}";
             }
             return target;
         }
@@ -257,7 +277,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             // Some filesystems reject a direct case-only move.
-            string temporary = AvailablePath(Guid.NewGuid().ToString("N"), current);
+            string temporary = $"{Path.GetDirectoryName(current).Replace('\\', '/')}/{Guid.NewGuid():N}{Path.GetExtension(current)}";
             MoveAsset(current, temporary);
             try
             {
