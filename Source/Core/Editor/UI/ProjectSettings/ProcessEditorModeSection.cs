@@ -1,6 +1,7 @@
 using System;
 using UnityEditor;
 using UnityEngine;
+using VRBuilder.Core.Editor.Settings;
 
 namespace VRBuilder.Core.Editor.UI.ProjectSettings
 {
