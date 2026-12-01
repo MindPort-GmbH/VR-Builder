@@ -207,13 +207,22 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 field.style.flexShrink = 0;
                 field.RegisterValueChangedCallback(evt =>
                 {
+                    if (EditorApplication.isPlayingOrWillChangePlaymode ||
+                        (window as IGraphWindow)?.Graph is not ChapterPreviewGraph activeGraph ||
+                        activeGraph.GetActiveChapter() == null ||
+                        GlobalEditorHandler.GetCurrentProcess() is not IProcess activeProcess ||
+                        activeProcess != inspectedProcess)
+                    {
+                        return;
+                    }
+
                     if (field.userData is IChapter editedChapter)
                     {
-                        ChapterNameEditing.RenameChapter(graph, process, editedChapter, evt.newValue);
+                        ChapterNameEditing.RenameChapter(activeGraph, activeProcess, editedChapter, evt.newValue);
                     }
                     else if (field.userData is ValueTuple<IChapter, IStep> editedStep)
                     {
-                        ChapterNameEditing.RenameStep(graph, editedStep.Item1, editedStep.Item2, evt.newValue);
+                        ChapterNameEditing.RenameStep(activeGraph, editedStep.Item1, editedStep.Item2, evt.newValue);
                     }
                 });
             }

@@ -67,11 +67,38 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal static IRevertableCommand CreateGroupCommand(ChapterPreviewGraph graph, IChapter chapter,
             IEnumerable<Guid> selection, Vector2 position, out string message)
         {
-            if (!ProcessGraphCommands.TrySaveCanvas(graph, chapter, () => true, out message))
+            IRevertableCommand group = null;
+            string groupMessage = null;
+            if (!ProcessGraphCommands.TryWithCanvasDraft(graph, chapter, () =>
             {
+                group = PrepareGroup(graph, chapter, selection, position, out groupMessage);
+                return group != null;
+            }, out IRevertableCommand draft, out message))
+            {
+                message ??= groupMessage;
                 return null;
             }
 
+            if (draft == null)
+            {
+                return group;
+            }
+
+            return new ProcessCommand(() =>
+            {
+                draft.Do();
+                group.Do();
+            }, () =>
+            {
+                group.Undo();
+                draft.Undo();
+            });
+        }
+
+        private static IRevertableCommand PrepareGroup(ChapterPreviewGraph graph, IChapter chapter,
+            IEnumerable<Guid> selection, Vector2 position, out string message)
+        {
+            message = null;
             var ids = selection.ToHashSet();
             IStep[] original = chapter.Data.Steps.ToArray();
             IStep[] selected = original.Where(step => ids.Contains(step.Id)).ToArray();

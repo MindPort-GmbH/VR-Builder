@@ -20,22 +20,24 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         private readonly EditorWindow window;
         private readonly Guid chapterId;
-        private readonly Action<ChapterPreviewGraph, Guid> selectionChanged;
+        private readonly Action<ChapterPreviewGraph, Guid?> selectionChanged;
         private object view;
         private object selectedModel;
         private Guid? requestedStep;
+        private bool hasSelectionRequest;
+        private bool observedSelection;
         private int selectionAttempts;
         private IVisualElementScheduledItem selectionUpdate;
         private IVisualElementScheduledItem initialization;
 
-        private ChapterViewport(EditorWindow window, Guid chapterId, Action<ChapterPreviewGraph, Guid> selectionChanged)
+        private ChapterViewport(EditorWindow window, Guid chapterId, Action<ChapterPreviewGraph, Guid?> selectionChanged)
         {
             this.window = window;
             this.chapterId = chapterId;
             this.selectionChanged = selectionChanged;
         }
 
-        internal static ChapterViewport Attach(EditorWindow window, Guid chapterId, Action<ChapterPreviewGraph, Guid> selectionChanged)
+        internal static ChapterViewport Attach(EditorWindow window, Guid chapterId, Action<ChapterPreviewGraph, Guid?> selectionChanged)
         {
             if (Native == null)
             {
@@ -182,6 +184,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal void SelectStep(Guid? stepId)
         {
             requestedStep = stepId;
+            hasSelectionRequest = true;
             selectionAttempts = 2;
         }
 
@@ -196,42 +199,51 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             object selection = Native.ViewSelection.GetValue(view);
-            object selected = selection != null && Native.GetSelection.Invoke(selection, null) is IList { Count: 1 } items
-                ? items[0]
-                : null;
-            if (requestedStep is Guid stepId)
+            IList items = selection == null ? null : Native.GetSelection.Invoke(selection, null) as IList;
+            object selected = items?.Count == 1 ? items[0] : null;
+            if (hasSelectionRequest)
             {
-                ChapterStepNode node = graph.FindStepNode(stepId);
+                ChapterStepNode node = requestedStep is Guid stepId ? graph.FindStepNode(stepId) : null;
                 object model = node != null ? Native.NodeModel.GetValue(node) : null;
-                if (model != null && !ReferenceEquals(model, selected) && selectionAttempts-- > 0)
+                bool matches = model == null ? (items?.Count ?? 0) == 0 : ReferenceEquals(model, selected);
+                if (!matches && selectionAttempts-- > 0)
                 {
                     // GTK can still be loading its selection state when the window first opens.
-                    Array models = Array.CreateInstance(Native.ElementModel, 1);
-                    models.SetValue(model, 0);
+                    Array models = Array.CreateInstance(Native.ElementModel, model == null ? 0 : 1);
+                    if (model != null)
+                    {
+                        models.SetValue(model, 0);
+                    }
                     object command = Native.Select.Invoke(new object[] { Native.ReplaceSelection, false, models });
                     Native.Dispatch.Invoke(view, new[] { command, Native.DefaultDiagnostics });
                     return;
                 }
 
-                requestedStep = null;
-                if (ReferenceEquals(model, selected))
+                hasSelectionRequest = false;
+                if (matches)
                 {
                     selectedModel = model;
+                    observedSelection = true;
                     return;
                 }
             }
 
-            if (ReferenceEquals(selected, selectedModel))
+            if (observedSelection && ReferenceEquals(selected, selectedModel))
             {
                 return;
             }
 
             selectedModel = selected;
+            observedSelection = true;
             if (selected != null && Native.UserNode.DeclaringType.IsInstanceOfType(selected) &&
                 Native.UserNode.GetValue(selected) is ChapterStepNode stepNode &&
                 Guid.TryParseExact(stepNode.StepId, "N", out Guid selectedStep))
             {
                 selectionChanged(graph, selectedStep);
+            }
+            else
+            {
+                selectionChanged(graph, null);
             }
         }
 
