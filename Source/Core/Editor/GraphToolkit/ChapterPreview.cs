@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -6,6 +7,7 @@ using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.Editor.UI.GraphView;
+using VRBuilder.Core.Editor.UI.Windows;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
@@ -14,7 +16,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     /// </summary>
     internal sealed class ChapterPreview : IGraphToolkitProcessView
     {
-        internal const string CacheFolder = ChapterGraphFiles.Folder;
         private const BindingFlags InternalInstance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
         private static readonly Assembly Toolkit = typeof(IGraphWindow).Assembly;
         private static readonly Type ToolkitWindow = Toolkit.GetType("Unity.GraphToolkit.Editor.Implementation.GraphViewEditorWindowImp");
@@ -32,6 +33,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             ChapterPreview editor = new ChapterPreview();
             ProcessEditorMode.GraphToolkit = editor;
+            RenameProcessPopup.ProcessRenamed += ChapterGraphFiles.RenameProcessFolder;
             EditorApplication.delayCall += editor.RestoreOpenChapter;
         }
 
@@ -49,10 +51,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             var graph = (ChapterPreviewGraph)((IGraphWindow)window).Graph;
-            IChapter chapter = ChapterNavigationToolbar.ResolveChapter(GlobalEditorHandler.GetCurrentProcess(), graph.ChapterId);
+            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            IChapter chapter = ChapterNavigationToolbar.ResolveChapter(process, graph.ChapterId);
             if (chapter != null)
             {
                 MigrateLegacyGraphs();
+                if (GetGraphFolder(graph) != ChapterGraphFiles.ProcessFolder(process.Data.Name))
+                {
+                    return;
+                }
                 sourceChapter = chapter;
                 viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
                 ChapterNavigationView.Attach(window);
@@ -137,11 +144,18 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         {
             try
             {
+                string processName = GlobalEditorHandler.GetCurrentProcess()?.Data.Name;
+                if (processName == null)
+                {
+                    return false;
+                }
+                string processFolder = ChapterGraphFiles.ProcessFolder(processName);
+                MigrateLegacyGraphs();
                 EditorWindow[] previousWindows = PreviewWindows().ToArray();
                 foreach (EditorWindow window in previousWindows)
                 {
                     var graph = (ChapterPreviewGraph)((IGraphWindow)window).Graph;
-                    if (graph.Displays(chapter))
+                    if (graph.Displays(chapter) && GetGraphFolder(graph) == processFolder)
                     {
                         if (sourceChapter != chapter)
                         {
@@ -159,8 +173,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
                 EditorWindow previous = previousWindows.FirstOrDefault();
                 viewport?.Capture();
-                MigrateLegacyGraphs();
-                if (!TryOpenWindow(Build(chapter), previous, out EditorWindow opened))
+                if (!TryOpenWindow(Build(processName, chapter), previous, out EditorWindow opened))
                 {
                     return false;
                 }
@@ -285,16 +298,22 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        internal static ChapterPreviewGraph Build(IChapter chapter) => Build(chapter, ChapterGraphFiles.ResolvePath(chapter));
+        private static string GetGraphFolder(ChapterPreviewGraph graph) =>
+            Path.GetDirectoryName(GraphDatabase.GetGraphAssetPath(graph))?.Replace(Path.DirectorySeparatorChar, '/');
 
-        internal static string FindGraphAssetPath(IChapter chapter) => ChapterGraphFiles.FindPath(chapter.Id);
+        internal static ChapterPreviewGraph Build(string processName, IChapter chapter) => Build(chapter, ChapterGraphFiles.ResolvePath(processName, chapter));
 
-        internal static void RenameGraphAsset(IChapter chapter, string name) => ChapterGraphFiles.Rename(chapter.Id, name);
+        internal static string FindGraphAssetPath(string processName, IChapter chapter) => ChapterGraphFiles.FindPath(processName, chapter.Id);
+
+        internal static void RenameGraphAsset(string processName, IChapter chapter, string name) => ChapterGraphFiles.Rename(processName, chapter.Id, name);
 
         private static void MigrateLegacyGraphs()
         {
-            ChapterGraphFiles.MigrateLegacyGraphs(ProcessStepSearch.EnumerateChapterRoutes(GlobalEditorHandler.GetCurrentProcess())
-                .Select(route => route[^1]));
+            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            if (process != null)
+            {
+                ChapterGraphFiles.MigrateLegacyGraphs(process.Data.Name, ProcessStepSearch.EnumerateChapterRoutes(process).Select(route => route[^1]));
+            }
         }
 
         internal static ChapterPreviewGraph Build(IChapter chapter, string path)

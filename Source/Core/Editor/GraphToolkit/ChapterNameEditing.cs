@@ -39,11 +39,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             string previousChapter = chapter?.Data.Name;
             string previousStep = step?.Data.Name;
+            string processName = GlobalEditorHandler.GetCurrentProcess()?.Data.Name;
             try
             {
-                if (chapter != null)
+                if (chapter != null && processName != null)
                 {
-                    ChapterPreview.RenameGraphAsset(chapter, name);
+                    ChapterPreview.RenameGraphAsset(processName, chapter, name);
                 }
             }
             catch (IOException exception)
@@ -58,7 +59,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             {
                 if (chapter != null && chapter.Data.Name != chapterName)
                 {
-                    ChapterPreview.RenameGraphAsset(chapter, chapterName);
+                    if (processName != null)
+                    {
+                        ChapterPreview.RenameGraphAsset(processName, chapter, chapterName);
+                    }
                     chapter.Data.SetName(chapterName);
                 }
                 if (step != null)

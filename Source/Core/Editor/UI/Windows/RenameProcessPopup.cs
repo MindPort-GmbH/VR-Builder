@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0
 // Modifications copyright (c) 2021-2026 MindPort GmbH
 
+using System;
 using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.Editor.ProcessAssets;
@@ -15,6 +16,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
     internal class RenameProcessPopup : EditorWindow
     {
         private static RenameProcessPopup instance;
+        internal static event Action<string, string> ProcessRenamed;
 
         private readonly GUID textFieldIdentifier = new GUID();
 
@@ -50,6 +52,16 @@ namespace VRBuilder.Core.Editor.UI.Windows
             };
 
             return instance;
+        }
+
+        private void RenameProcess(string name)
+        {
+            string previousName = process.Data.Name;
+            ProcessAssetManager.RenameProcess(process, name);
+            if (process.Data.Name == name)
+            {
+                ProcessRenamed?.Invoke(previousName, name);
+            }
         }
 
         private void OnGUI()
@@ -97,12 +109,12 @@ namespace VRBuilder.Core.Editor.UI.Windows
                             }
                             else
                             {
-                                ProcessAssetManager.RenameProcess(process, newName);
+                                RenameProcess(newName);
                             }
                         },
                         () =>
                         {
-                            if (ProcessAssetUtils.CanRename(process, newName, out string errorMessage) == false)
+                            if (ProcessAssetUtils.CanRename(process, oldName, out string errorMessage) == false)
                             {
                                 if (string.IsNullOrEmpty(errorMessage) == false)
                                 {
@@ -113,7 +125,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
                             }
                             else
                             {
-                                ProcessAssetManager.RenameProcess(process, oldName);
+                                RenameProcess(oldName);
                             }
                         }
                     ));

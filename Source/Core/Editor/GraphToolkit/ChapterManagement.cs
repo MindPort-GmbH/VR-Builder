@@ -59,7 +59,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     throw new InvalidOperationException("The duplicate did not preserve the nested chapters.");
                 }
 
-                ChapterGraphFiles.CopyAnnotations(sourceChapters.Zip(duplicateChapters, (original, copy) => (original, copy)));
+                ChapterGraphFiles.CopyAnnotations(process.Data.Name, sourceChapters.Zip(duplicateChapters, (original, copy) => (original, copy)));
                 return InsertChapter(process, duplicate, index + 1);
             }
             catch (Exception exception)
