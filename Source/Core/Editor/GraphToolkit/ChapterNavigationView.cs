@@ -11,6 +11,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Editor.UI.GraphView;
+using VRBuilder.Core.Editor.UI.GraphView.Nodes;
 using VRBuilder.Core.Editor.UndoRedo;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
@@ -21,6 +22,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChapterNavigationView
     {
         private const string LinksName = "vrbuilder-child-chapter-links";
+        private const string DescriptionName = "vrbuilder-node-description";
         private const string DestinationName = "vrbuilder-chapter-destination";
         private const string BreadcrumbsName = "vrbuilder-chapter-breadcrumbs";
         private const string ChaptersToggleName = "vrbuilder-chapters-toggle";
@@ -38,6 +40,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             ?.GetProperty("Node", Instance);
 
         private readonly EditorWindow window;
+        private readonly BuilderProjectSettings projectSettings = BuilderProjectSettings.Load();
         private readonly Dictionary<Guid, IStep> steps = new Dictionary<Guid, IStep>();
         private static Guid inspectedTreeEntry;
         private static IProcess inspectedProcess;
@@ -418,6 +421,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            bool showDescriptions = projectSettings.ShowNodeDescriptions;
+            bool showPreview = showDescriptions && ChapterViewport.GetZoom(window) >= 0.75f;
             window.rootVisualElement.Query<VisualElement>(className: "ge-node").ForEach(nodeView =>
             {
                 if (!NativeNodeModel.DeclaringType.IsInstanceOfType(nodeView))
@@ -430,10 +435,110 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     NativeUserNode.GetValue(model) is ChapterStepNode node && Guid.TryParseExact(node.StepId, "N", out Guid stepId) &&
                     steps.TryGetValue(stepId, out IStep step))
                 {
+                    UpdateNodeDescription(nodeView, chapter, step, showDescriptions, showPreview);
                     UpdateButtons(nodeView, step);
                     UpdateChapterDestination(nodeView, process, step);
                 }
             });
+        }
+
+        private static void UpdateNodeDescription(VisualElement nodeView, IChapter chapter, IStep step,
+            bool showDescriptions, bool showPreview)
+        {
+            Label label = nodeView.Q<Label>(DescriptionName);
+            if (label == null)
+            {
+                if (!showPreview || string.IsNullOrWhiteSpace(step.Data.Description))
+                {
+                    return;
+                }
+
+                label = new Label { name = DescriptionName, enableRichText = false, pickingMode = PickingMode.Position };
+                label.style.whiteSpace = WhiteSpace.Normal;
+                label.style.width = Length.Percent(100);
+                label.style.paddingLeft = 4;
+                label.style.paddingRight = 4;
+                VisualElement title = nodeView.Q(className: "ge-editable-title-part");
+                while (title != null && title.parent != nodeView)
+                {
+                    title = title.parent;
+                }
+                nodeView.Insert(title == null ? 0 : nodeView.IndexOf(title) + 1, label);
+                label.RegisterCallback<GeometryChangedEvent>(_ =>
+                    StepGraphNode.UpdateDescriptionPreview(label, label.tooltip));
+                label.RegisterCallback<PointerDownEvent>(evt =>
+                {
+                    if (evt.button == 0 && evt.clickCount == 2 && !EditorApplication.isPlayingOrWillChangePlaymode)
+                    {
+                        EditNodeDescription(label, chapter, step);
+                        evt.StopImmediatePropagation();
+                    }
+                }, TrickleDown.TrickleDown);
+            }
+
+            TextField editor = nodeView.Q<TextField>(DescriptionName + "-editor");
+            if (editor != null)
+            {
+                editor.style.display = showDescriptions ? DisplayStyle.Flex : DisplayStyle.None;
+            }
+            bool visible = showPreview && editor == null && !string.IsNullOrWhiteSpace(step.Data.Description);
+            label.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (label.tooltip != step.Data.Description)
+            {
+                label.tooltip = step.Data.Description;
+                StepGraphNode.UpdateDescriptionPreview(label, step.Data.Description);
+            }
+        }
+
+        private static void EditNodeDescription(Label label, IChapter chapter, IStep step)
+        {
+            VisualElement parent = label.parent;
+            TextField editor = new TextField { name = DescriptionName + "-editor", multiline = true, value = step.Data.Description };
+            editor.style.width = label.layout.width;
+            editor.style.whiteSpace = WhiteSpace.Normal;
+            parent.Insert(parent.IndexOf(label) + 1, editor);
+            label.style.display = DisplayStyle.None;
+
+            editor.RegisterCallback<FocusOutEvent>(_ => Finish(true));
+            editor.RegisterCallback<KeyDownEvent>(evt =>
+            {
+                if (evt.keyCode == KeyCode.Escape || (evt.keyCode == KeyCode.Return && (evt.ctrlKey || evt.commandKey)))
+                {
+                    Finish(evt.keyCode != KeyCode.Escape);
+                    evt.StopImmediatePropagation();
+                }
+            }, TrickleDown.TrickleDown);
+            editor.Focus();
+            editor.SelectAll();
+
+            void Finish(bool save)
+            {
+                if (editor.parent == null)
+                {
+                    return;
+                }
+                string previous = step.Data.Description;
+                string value = editor.value;
+                editor.RemoveFromHierarchy();
+                if (save && value != (previous ?? string.Empty) && !EditorApplication.isPlayingOrWillChangePlaymode &&
+                    GlobalEditorHandler.GetCurrentChapter() == chapter && chapter.Data.Steps.Contains(step))
+                {
+                    RevertableChangesHandler.Do(new ProcessCommand(() => SetDescription(value), () => SetDescription(previous)));
+                }
+            }
+
+            void SetDescription(string value)
+            {
+                step.Data.Description = value;
+                if (GlobalEditorHandler.GetCurrentStep() == step)
+                {
+                    GlobalEditorHandler.CurrentStepModified(step);
+                }
+                else if (GlobalEditorHandler.GetCurrentChapter() == chapter)
+                {
+                    ProcessEditorMode.GraphToolkit.RefreshStep(chapter, step);
+                }
+            }
         }
 
         private void UpdateButtons(VisualElement nodeView, IStep step)

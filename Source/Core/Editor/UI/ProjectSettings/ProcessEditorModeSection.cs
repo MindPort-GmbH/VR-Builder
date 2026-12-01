@@ -30,6 +30,12 @@ namespace VRBuilder.Core.Editor.UI.ProjectSettings
             {
                 EditorGUILayout.HelpBox("The Graph Toolkit Process Editor requires Unity 6000.6.0f1 or later.", MessageType.Info);
             }
+
+            BuilderProjectSettings projectSettings = BuilderProjectSettings.Load();
+            projectSettings.ShowNodeDescriptions = GUILayout.Toggle(
+                projectSettings.ShowNodeDescriptions,
+                "Show node descriptions in the Process Editor",
+                BuilderEditorStyles.Toggle);
         }
     }
 }

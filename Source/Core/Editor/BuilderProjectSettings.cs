@@ -2,6 +2,7 @@
 // Licensed under the Apache License, Version 2.0
 // Modifications copyright (c) 2021-2026 MindPort GmbH
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
@@ -32,6 +33,27 @@ namespace VRBuilder.Core.Editor.Settings
 
         [HideInInspector, SerializeField]
         public List<XRLoaderHelper.XRSDK> XRSDKs = new List<XRLoaderHelper.XRSDK>();
+
+        [HideInInspector, SerializeField]
+        private bool showNodeDescriptions = true;
+
+        internal event Action NodeDescriptionVisibilityChanged;
+
+        internal bool ShowNodeDescriptions
+        {
+            get => showNodeDescriptions;
+            set
+            {
+                if (showNodeDescriptions == value)
+                {
+                    return;
+                }
+
+                showNodeDescriptions = value;
+                Save();
+                NodeDescriptionVisibilityChanged?.Invoke();
+            }
+        }
 
         /// <summary>
         /// Loads the VR Builder settings for this Unity project from Resources.
