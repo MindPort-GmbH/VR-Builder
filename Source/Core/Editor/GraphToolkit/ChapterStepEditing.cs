@@ -81,7 +81,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             var incoming = Links(original.Where(step => !ids.Contains(step.Id)), id => ids.Contains(id));
-            var outgoing = Links(selected, id => id != Guid.Empty && !ids.Contains(id));
+            var outgoing = Links(selected, id => !ids.Contains(id));
             IStep originalEntry = chapter.Data.FirstStep;
             bool movesEntry = originalEntry != null && ids.Contains(originalEntry.Id);
             Guid[] entries = incoming.Select(link => link.id)
@@ -97,7 +97,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             IChapter nested = group.Data.Behaviors.Data.Behaviors.OfType<ExecuteChapterBehavior>().Single().Data.Chapter;
             nested.Data.FirstStep = entries.Length == 0 ? selected[0] : selected.Single(step => step.Id == entries[0]);
             nested.Data.Steps = selected.ToList();
-            if (outgoing.Length != 0)
+            if (exits.Length == 1 && exits[0] != Guid.Empty)
             {
                 var target = group.Data.Transitions.Data.Transitions[0].Data.TargetStepReference;
                 IStep destination = outgoing[0].target ?? original.FirstOrDefault(step => step.Id == exits[0]);

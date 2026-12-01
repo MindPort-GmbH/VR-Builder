@@ -10,7 +10,8 @@ namespace VRBuilder.Core.Editor.ProcessAssets
     /// </summary>
     internal static class ProcessFileTransaction
     {
-        internal static void Write(IReadOnlyDictionary<string, byte[]> files, IEnumerable<string> obsolete, Func<string, bool> makeEditable)
+        internal static void Write(IReadOnlyDictionary<string, byte[]> files, IEnumerable<string> obsolete,
+            Func<string, bool> makeEditable, Action validate = null)
         {
             var changes = new List<FileChange>();
             foreach (KeyValuePair<string, byte[]> file in files)
@@ -43,6 +44,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     change.Stage();
                 }
 
+                validate?.Invoke();
                 foreach (FileChange change in changes)
                 {
                     change.Apply();
@@ -140,7 +142,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 {
                     if (File.Exists(FilePath))
                     {
-                        File.Replace(backup, FilePath, null);
+                        File.Replace(backup, FilePath, staged);
                     }
                     else
                     {

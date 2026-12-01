@@ -78,14 +78,14 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             if (!ProcessFileChangePrompt.SaveInteractively(process,
-                (out string message) => SaveProcess(onlyIfModified, out message),
-                overwrite: (out string message) => SaveProcess(false, out message)))
+                (out string message) => SaveProcess(onlyIfModified, false, out message),
+                overwrite: (out string message) => SaveProcess(false, true, out message)))
             {
                 return false;
             }
 
-            bool SaveProcess(bool checkForChanges, out string message) =>
-                TrySaveCanvas(graph, chapter, () => ProcessAssetManager.TrySave(process, onlyIfModified: checkForChanges), out message);
+            bool SaveProcess(bool checkForChanges, bool overwriteExternalChanges, out string message) =>
+                TrySaveCanvas(graph, chapter, () => ProcessAssetManager.TrySave(process, checkForChanges, overwriteExternalChanges), out message);
 
             bool graphSaved = true;
             void OnGraphSaveLog(string message, string stackTrace, LogType type)
