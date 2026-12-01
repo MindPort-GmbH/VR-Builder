@@ -12,7 +12,6 @@ using UnityEngine;
 using UnityEngine.Localization.Settings;
 using VRBuilder.Core.Configuration;
 using VRBuilder.Core.Editor.ProcessAssets;
-using VRBuilder.Core.Editor.UI.GraphView.Windows;
 using VRBuilder.Core.Editor.UI.Windows;
 using VRBuilder.Core.Utils;
 
@@ -102,8 +101,11 @@ namespace VRBuilder.Core.Editor.Configuration
                 {
                     if (GUILayout.Button("Open Process Editor"))
                     {
-                        GlobalEditorHandler.SetCurrentProcess(ProcessAssetUtils.GetProcessNameFromPath(configurator.GetSelectedProcess()));
-                        GlobalEditorHandler.StartEditingProcess();
+                        string processName = ProcessAssetUtils.GetProcessNameFromPath(configurator.GetSelectedProcess());
+                        if (GlobalEditorHandler.TrySelectProcess(processName))
+                        {
+                            GlobalEditorHandler.StartEditingProcess();
+                        }
                     }
 
                     if (GUILayout.Button(new GUIContent("Show Process in Explorer...")))
@@ -145,7 +147,7 @@ namespace VRBuilder.Core.Editor.Configuration
 
         private void DrawLocalisationSettings()
         {
-            bool isProcessEditorOpen = EditorWindow.HasOpenInstances<ProcessGraphViewWindow>() || WindowUtils.IsAnyStepWindowOpen();
+            bool isProcessEditorOpen = WindowUtils.IsAnyProcessEditorOpen() || WindowUtils.IsAnyStepWindowOpen();
 
             EditorGUI.BeginDisabledGroup(isProcessEditorOpen);
             DrawLocalizationTableDropDown();
@@ -154,9 +156,8 @@ namespace VRBuilder.Core.Editor.Configuration
             if (isProcessEditorOpen)
             {
                 EditorGUILayout.HelpBox("The Process Editor and Step Inspector windows need to be closed in order to change the localization table.", MessageType.Info);
-                if (GUILayout.Button("Close Process Editor and Step Inspector"))
+                if (GUILayout.Button("Close Process Editor and Step Inspector") && WindowUtils.TryCloseProcessEditorWindow(out _))
                 {
-                    WindowUtils.CloseProcessEditorWindow();
                     WindowUtils.CloseStepWindow();
                 }
             }
@@ -209,7 +210,7 @@ namespace VRBuilder.Core.Editor.Configuration
             index = EditorGUILayout.Popup("Selected Process", index, processDisplayNames.ToArray());
 
             // only assign the stored process if it is not missing or the user selected a different process
-            if (!hasMissingProcess || (index > 0 && index < processDisplayNames.Count - 1))
+            if (!hasMissingProcess || (index >= 0 && index < processDisplayNames.Count - 1))
             {
                 UpdateSelectedProcess(index);
             }
@@ -231,11 +232,12 @@ namespace VRBuilder.Core.Editor.Configuration
 
         private void UpdateSelectedProcess(int index)
         {
-            string newProcessPath = ProcessAssetUtils.GetProcessStreamingAssetPath(processDisplayNames[index]);
-            if (IsProcessListEmpty() == false && configurator.GetSelectedProcess() != newProcessPath)
+            string processName = processDisplayNames[index];
+            string newProcessPath = ProcessAssetUtils.GetProcessStreamingAssetPath(processName);
+            if (IsProcessListEmpty() == false && configurator.GetSelectedProcess() != newProcessPath &&
+                GlobalEditorHandler.TrySelectProcess(processName))
             {
                 SetConfiguratorSelectedProcess(newProcessPath);
-                GlobalEditorHandler.SetCurrentProcess(processDisplayNames[index]);
             }
         }
 

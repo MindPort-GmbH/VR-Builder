@@ -340,7 +340,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
                     GUIStyle connectionStyle = EditorStyles.label;
                     connectionStyle.richText = true;
 
-                    IDictionary<Guid, int> incomingConnections = GetIncomingConnections(position);
+                    IDictionary<Guid, int> incomingConnections = GetIncomingConnections(Process, position);
                     if (incomingConnections.Count > 0)
                     {
                         GUILayout.Label("\tIncoming:");
@@ -358,7 +358,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
                         }
                     }
 
-                    IDictionary<Guid, int> outgoingConnections = GetOutgoingConnections(position);
+                    IDictionary<Guid, int> outgoingConnections = GetOutgoingConnections(Process, position);
                     if (outgoingConnections.Count > 0)
                     {
                         GUILayout.Label("\tOutgoing:");
@@ -626,10 +626,10 @@ namespace VRBuilder.Core.Editor.UI.Windows
             RefreshRequested?.Invoke(this, EventArgs.Empty);
         }
 
-        private IDictionary<Guid, int> GetOutgoingConnections(int chapterIndex)
+        internal static IDictionary<Guid, int> GetOutgoingConnections(IProcess process, int chapterIndex)
         {
             Dictionary<Guid, int> connections = new Dictionary<Guid, int>();
-            IChapter chapter = Process.Data.Chapters[chapterIndex];
+            IChapter chapter = process.Data.Chapters[chapterIndex];
             if (chapter == null)
             {
                 return connections;
@@ -641,7 +641,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
                 connections.Add(Guid.Empty, 1);
             }
 
-            IEnumerable<IStep> outgoingSteps = chapterData.Steps.Where(step => step.Data.Transitions.Data.Transitions.Any(transition => transition.Data.TargetStepReference.Entity == null));
+            IEnumerable<IStep> outgoingSteps = chapterData.Steps.Where(step => step.Data.Transitions.Data.Transitions.Any(transition => transition.Data.TargetStepReference.Id == Guid.Empty));
 
             foreach (IStep step in outgoingSteps)
             {
@@ -650,7 +650,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
 
                 if (goToChapter != null)
                 {
-                    IChapter targetChapter = Process.Data.Chapters.FirstOrDefault(chapter => chapter.Id == goToChapter.Data.ChapterReference.Id);
+                    IChapter targetChapter = process.Data.Chapters.FirstOrDefault(chapter => chapter.Id == goToChapter.Data.ChapterReference.Id);
                     if (targetChapter != null)
                     {
                         nextChapter = targetChapter.ChapterMetadata.Guid;
@@ -670,29 +670,29 @@ namespace VRBuilder.Core.Editor.UI.Windows
             return connections;
         }
 
-        private IDictionary<Guid, int> GetIncomingConnections(int chapterIndex)
+        internal static IDictionary<Guid, int> GetIncomingConnections(IProcess process, int chapterIndex)
         {
             Dictionary<Guid, int> connections = new Dictionary<Guid, int>();
-            IChapter currentChapter = Process.Data.Chapters[chapterIndex];
+            IChapter currentChapter = process.Data.Chapters[chapterIndex];
             if (currentChapter == null)
             {
                 return connections;
             }
 
-            foreach (IChapter chapter in Process.Data.Chapters)
+            foreach (IChapter chapter in process.Data.Chapters)
             {
-                if (Process.Data.Chapters.IndexOf(chapter) == chapterIndex - 1 && chapter.Data.FirstStep == null)
+                if (process.Data.Chapters.IndexOf(chapter) == chapterIndex - 1 && chapter.Data.FirstStep == null)
                 {
                     connections.Add(Guid.Empty, 1);
                 }
 
-                IEnumerable<IStep> outgoingSteps = chapter.Data.Steps.Where(step => step.Data.Transitions.Data.Transitions.Any(transition => transition.Data.TargetStepReference.Entity == null));
+                IEnumerable<IStep> outgoingSteps = chapter.Data.Steps.Where(step => step.Data.Transitions.Data.Transitions.Any(transition => transition.Data.TargetStepReference.Id == Guid.Empty));
 
                 foreach (IStep step in outgoingSteps)
                 {
                     GoToChapterBehavior goToChapter = step.Data.Behaviors.Data.Behaviors.FirstOrDefault(behavior => behavior is GoToChapterBehavior) as GoToChapterBehavior;
 
-                    if (goToChapter != null)
+                    if (goToChapter != null && goToChapter.Data.ChapterReference.Id != Guid.Empty)
                     {
                         if (goToChapter.Data.ChapterReference.Id == currentChapter.Id)
                         {
@@ -706,7 +706,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
                             }
                         }
                     }
-                    else if (Process.Data.Chapters.IndexOf(chapter) == chapterIndex - 1)
+                    else if (process.Data.Chapters.IndexOf(chapter) == chapterIndex - 1)
                     {
                         if (connections.ContainsKey(Guid.Empty))
                         {

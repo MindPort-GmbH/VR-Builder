@@ -1,10 +1,8 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
-using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.UI.Windows;
 using VRBuilder.Core.Editor.UndoRedo;
 
@@ -43,9 +41,6 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
         private IChapter currentChapter;
 
         private VisualElement noProcessWarning;
-        private bool isFileChanged;
-        private DateTime lastFileChange;
-        private object lockObject = new object();
         private IVisualElementScheduledItem pendingStepNavigation;
 
         private void CreateGUI()
@@ -69,9 +64,6 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             chapterHierarchy = ConstructChapterHierarchy();
             noProcessWarning = CreateMissingProcessWarning();
 
-            ProcessAssetManager.ExternalFileChange += OnExternalFileChange;
-            EditorApplication.update += PromptForExternalFileChange;
-
             GlobalEditorHandler.ProcessWindowOpened(this);
         }
 
@@ -80,74 +72,11 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             SetTabName();
         }
 
-        private void PromptForExternalFileChange()
-        {
-            bool shouldPrompt;
-            lock (lockObject)
-            {
-                shouldPrompt = isFileChanged && DateTime.UtcNow - lastFileChange >= TimeSpan.FromMilliseconds(200);
-                if (shouldPrompt)
-                {
-                    isFileChanged = false;
-                }
-            }
-
-            if (!shouldPrompt)
-            {
-                return;
-            }
-
-            bool hasExternalChange;
-            try
-            {
-                hasExternalChange = ProcessAssetManager.HasExternalFileChange();
-            }
-            catch (System.IO.IOException)
-            {
-                lock (lockObject)
-                {
-                    isFileChanged = true;
-                    lastFileChange = DateTime.UtcNow;
-                }
-                return;
-            }
-
-            if (!hasExternalChange)
-            {
-                return;
-            }
-
-            string dialogTitle = "External process file change";
-            string dialogMessage = "A process file was changed outside The VR Builder Process Editor. Reload the process from disk?\n Reloading discards unsaved edits. Saving the current process will overwrite the external change.";
-            string reloadButton = "Reload from disk";
-            string saveButton = "Save open process";
-
-            if (EditorUtility.DisplayDialog(dialogTitle, dialogMessage, reloadButton, saveButton))
-            {
-                GlobalEditorHandler.SetCurrentProcess(EditorPrefs.GetString(GlobalEditorHandler.LastEditedProcessNameKey));
-            }
-            else if (currentProcess != null)
-            {
-                ProcessAssetManager.Save(currentProcess);
-            }
-        }
-
         private void OnDisable()
         {
             pendingStepNavigation?.Pause();
             pendingStepNavigation = null;
-            ProcessAssetManager.ExternalFileChange -= OnExternalFileChange;
-            EditorApplication.update -= PromptForExternalFileChange;
             GlobalEditorHandler.ProcessWindowClosed(this);
-        }
-
-        private void OnExternalFileChange(object sender, EventArgs e)
-        {
-            lock (lockObject)
-            {
-                isFileChanged = true;
-                lastFileChange = DateTime.UtcNow;
-            }
         }
 
         private void SetTabName()
@@ -254,10 +183,20 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             }
         }
 
+        internal void SelectStep(IStep step)
+        {
+            graphView.SelectStep(step, chapterViewContainer.resolvedStyle.width);
+        }
+
         /// <summary>Opens the current process editor and navigates to a live step without reloading its process.</summary>
         internal static void NavigateToStep(IProcess process, IStep step)
         {
-            if (FindLiveStep(process, step) == null) return;
+            ProcessStepSearch.Result selection = FindLiveStep(process, step);
+            if (selection == null || GlobalEditorHandler.TryNavigateInGraphToolkit(selection.Chapters.Last(), selection.Step))
+            {
+                return;
+            }
+
             GlobalEditorHandler.StartEditingProcess();
             ProcessGraphViewWindow window = GetWindow<ProcessGraphViewWindow>();
             window.pendingStepNavigation?.Pause();

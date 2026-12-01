@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using UnityEditor;
 using VRBuilder.Core.Configuration;
@@ -23,6 +24,8 @@ namespace VRBuilder.Core.Editor.ProcessAssets
     {
         private static FileSystemWatcher watcher;
         private static Dictionary<string, byte[]> savedFileHashes = new Dictionary<string, byte[]>();
+        private static readonly ConditionalWeakTable<IProcess, Dictionary<string, byte[]>> savedProcessHashes =
+            new ConditionalWeakTable<IProcess, Dictionary<string, byte[]>>();
 
         /// <summary>
         /// Called when an external change to the process file is detected.
@@ -98,43 +101,61 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public static void Save(IProcess process)
         {
-            if (watcher != null)
-            {
-                watcher.EnableRaisingEvents = false;
-            }
+            TrySave(process);
+        }
 
+        internal static bool TrySave(IProcess process, bool onlyIfModified = false, bool overwriteExternalChanges = false)
+        {
+            bool saved = false;
+            FileSystemWatcher suspendedWatcher = null;
             try
             {
-                IDictionary<string, byte[]> assetData = EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
-                List<string> filesToDelete = new List<string>();
-                string processDirectory = ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name);
-
-                if (Directory.Exists(processDirectory))
+                IDictionary<string, byte[]> assetData = SerializeAssets(process);
+                Dictionary<string, byte[]> hashes = HashSerializedAssets(assetData);
+                if (onlyIfModified && savedProcessHashes.TryGetValue(process, out Dictionary<string, byte[]> baseline) &&
+                    baseline.Count == hashes.Count && hashes.All(file => baseline.TryGetValue(file.Key, out byte[] hash) && file.Value.SequenceEqual(hash)))
                 {
-                    filesToDelete.AddRange(Directory.GetFiles(processDirectory, $"*.{EditorConfigurator.Instance.Serializer.FileFormat}"));
+                    return true;
                 }
 
-                foreach (string fileName in assetData.Keys)
+                string directory = Path.GetFullPath(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name));
+                if (watcher != null && directory == Path.GetFullPath(watcher.Path))
                 {
-                    string fullFileName = $"{fileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
-                    filesToDelete.Remove(filesToDelete.FirstOrDefault(file => file.EndsWith(fullFileName)));
-                    string path = $"{processDirectory}/{fullFileName}";
+                    watcher.EnableRaisingEvents = false;
+                    suspendedWatcher = watcher;
+                }
 
-                    WriteFileIfChanged(assetData[fileName], path);
+                string extension = EditorConfigurator.Instance.Serializer.FileFormat;
+                var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+                foreach (KeyValuePair<string, byte[]> asset in assetData)
+                {
+                    files.Add(Path.Combine(directory, $"{asset.Key}.{extension}"), asset.Value);
                 }
 
                 if (EditorConfigurator.Instance.ProcessAssetStrategy.CreateManifest)
                 {
-                    byte[] manifestData = CreateSerializedManifest(assetData);
-                    string fullManifestName = $"{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
-                    string manifestPath = $"{processDirectory}/{fullManifestName}";
-
-                    WriteFileIfChanged(manifestData, manifestPath);
-
-                    filesToDelete.Remove(filesToDelete.FirstOrDefault(file => file.EndsWith($"{fullManifestName}")));
+                    string manifestPath = Path.Combine(directory, $"{BaseRuntimeConfiguration.ManifestFileName}.{extension}");
+                    files.Add(manifestPath, CreateSerializedManifest(assetData));
                 }
 
-                DeleteFiles(filesToDelete);
+                string[] obsolete = Directory.Exists(directory)
+                    ? Directory.GetFiles(directory, $"*.{extension}").Where(path => !files.ContainsKey(path)).ToArray()
+                    : Array.Empty<string>();
+                ProcessFileTransaction.Write(files, obsolete, path => AssetDatabase.MakeEditable(path.Replace('\\', '/')),
+                    validate: () =>
+                    {
+                        if (suspendedWatcher != null && !overwriteExternalChanges && HasExternalFileChange())
+                        {
+                            throw new IOException("The process files changed on disk while preparing the save.");
+                        }
+                    });
+                RememberSavedProcess(process, hashes);
+                if (suspendedWatcher != null)
+                {
+                    // Track the bytes we wrote so a concurrent edit remains detectable.
+                    savedFileHashes = HashSerializedAssets(files);
+                }
+                saved = true;
             }
             catch (Exception ex)
             {
@@ -142,21 +163,36 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
             finally
             {
-                if (watcher != null)
+                if (suspendedWatcher != null && ReferenceEquals(watcher, suspendedWatcher))
                 {
-                    savedFileHashes = GetFileHashes(watcher.Path);
                     watcher.EnableRaisingEvents = true;
+                    if (!saved)
+                    {
+                        ExternalFileChange?.Invoke(null, EventArgs.Empty);
+                    }
                 }
+            }
+
+            return saved;
+        }
+
+        private static IDictionary<string, byte[]> SerializeAssets(IProcess process)
+        {
+            return EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
+        }
+
+        private static Dictionary<string, byte[]> HashSerializedAssets(IDictionary<string, byte[]> assets)
+        {
+            using (SHA256 sha = SHA256.Create())
+            {
+                return assets.ToDictionary(asset => asset.Key, asset => sha.ComputeHash(asset.Value), StringComparer.OrdinalIgnoreCase);
             }
         }
 
-        private static void DeleteFiles(IEnumerable<string> filesToDelete)
+        private static void RememberSavedProcess(IProcess process, Dictionary<string, byte[]> hashes)
         {
-            foreach (string file in filesToDelete)
-            {
-                UnityEngine.Debug.Log($"File deleted: {file}");
-                File.Delete(file);
-            }
+            savedProcessHashes.Remove(process);
+            savedProcessHashes.Add(process, hashes);
         }
 
         private static byte[] CreateSerializedManifest(IDictionary<string, byte[]> assetData)
@@ -172,56 +208,6 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             return manifestData;
         }
 
-        private static void WriteFileIfChanged(byte[] data, string path)
-        {
-            byte[] storedData = Array.Empty<byte>();
-
-            if (File.Exists(path))
-            {
-                storedData = File.ReadAllBytes(path);
-            }
-
-            if (Enumerable.SequenceEqual(storedData, data) == false)
-            {
-                if (AssetDatabase.MakeEditable(path))
-                {
-                    WriteProcessFile(path, data);
-                    UnityEngine.Debug.Log($"File saved: \"{path}\"");
-                }
-                else
-                {
-                    UnityEngine.Debug.LogError($"Saving of \"{path}\" failed! Could not make it editable.");
-                }
-            }
-        }
-
-        private static void WriteProcessFile(string path, byte[] processData)
-        {
-            FileStream stream = null;
-            try
-            {
-                if (File.Exists(path))
-                    File.SetAttributes(path, FileAttributes.Normal);
-
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                stream = File.Create(path);
-                stream.Write(processData, 0, processData.Length);
-                stream.Close();
-            }
-            catch (Exception ex)
-            {
-                UnityEngine.Debug.LogError(ex);
-            }
-            finally
-            {
-                if (stream != null)
-                {
-                    stream.Close();
-                    stream.Dispose();
-                }
-            }
-        }
-
         /// <summary>
         /// Loads the process with the given <paramref name="processName"/> from the file system and converts it into the <seealso cref="IProcess"/> instance.
         /// Sets up a file system watcher to monitor changes in the directory of the process.
@@ -231,7 +217,9 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         {
             if (ProcessAssetUtils.DoesProcessAssetExist(processName))
             {
-                string manifestPath = $"{ProcessAssetUtils.GetProcessAssetDirectory(processName)}/{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
+                string directory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
+                Dictionary<string, byte[]> loadedFileHashes = GetFileHashes(directory);
+                string manifestPath = $"{directory}/{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
 
                 IProcessAssetManifest manifest = CreateProcessManifest(processName, manifestPath);
                 IProcessAssetStrategy assetStrategy = ReflectionUtils.CreateInstanceOfType(ReflectionUtils.GetConcreteImplementationsOf<IProcessAssetStrategy>().FirstOrDefault(type => type.FullName == manifest.AssetStrategyTypeName)) as IProcessAssetStrategy;
@@ -240,18 +228,37 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 string processAssetPath = ProcessAssetUtils.GetProcessAssetPath(processName);
                 byte[] processData = File.ReadAllBytes(processAssetPath);
 
-                savedFileHashes = GetFileHashes(ProcessAssetUtils.GetProcessAssetDirectory(processName));
+                savedFileHashes = loadedFileHashes;
                 SetupWatcher(processName);
 
+                IProcess process;
                 try
                 {
-                    return assetStrategy.GetProcessFromSerializedData(processData, additionalData, EditorConfigurator.Instance.Serializer);
+                    process = assetStrategy.GetProcessFromSerializedData(processData, additionalData, EditorConfigurator.Instance.Serializer);
                 }
                 catch (Exception ex)
                 {
                     UnityEngine.Debug.LogError($"Failed to load the process '{processName}' from '{processAssetPath}' because of: \n{ex.Message}");
                     UnityEngine.Debug.LogError(ex);
+                    return null;
                 }
+
+                if (process == null)
+                {
+                    return null;
+                }
+
+                // Compare automatic saves with the loaded model so older file encodings keep their original bytes.
+                try
+                {
+                    RememberSavedProcess(process, HashSerializedAssets(SerializeAssets(process)));
+                }
+                catch (Exception exception)
+                {
+                    UnityEngine.Debug.LogWarning($"VR Builder could not establish an automatic save baseline for '{processName}'. {exception.Message}");
+                }
+
+                return process;
             }
             else
             {

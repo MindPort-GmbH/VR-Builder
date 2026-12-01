@@ -757,12 +757,9 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
         private ProcessGraphNode CreateStepNode(IStep step)
         {
-            if (string.IsNullOrEmpty(step.StepMetadata.StepType))
-            {
-                step.StepMetadata.StepType = "default";
-            }
-
-            IStepNodeInstantiator instantiator = instantiators.FirstOrDefault(i => i.StepType == step.StepMetadata.StepType);
+            // Legacy steps use the default node without changing the saved step type.
+            string stepType = string.IsNullOrEmpty(step.StepMetadata.StepType) ? "default" : step.StepMetadata.StepType;
+            IStepNodeInstantiator instantiator = instantiators.FirstOrDefault(i => i.StepType == stepType);
 
             if (instantiator == null)
             {

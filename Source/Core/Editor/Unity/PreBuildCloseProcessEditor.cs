@@ -16,7 +16,12 @@ namespace VRBuilder.Core.Editor.Unity
         ///<inheritdoc />
         public void OnPreprocessBuild(BuildReport report)
         {
-            if (WindowUtils.CloseProcessEditorWindow())
+            if (!WindowUtils.TryCloseProcessEditorWindow(out bool closed))
+            {
+                throw new BuildFailedException("The Process Editor could not save the active chapter before building.");
+            }
+
+            if (closed)
             {
                 UnityEngine.Debug.Log("Process Editor Window was closed before building as it can lead to corrupt Unique Names.");
             }
