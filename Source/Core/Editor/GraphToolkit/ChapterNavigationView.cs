@@ -10,6 +10,7 @@ using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using VRBuilder.Core.Behaviors;
+using VRBuilder.Core.Editor.Settings;
 using VRBuilder.Core.Editor.UI.GraphView;
 using VRBuilder.Core.Editor.UI.GraphView.Nodes;
 using VRBuilder.Core.Editor.UndoRedo;
@@ -23,6 +24,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     {
         private const string LinksName = "vrbuilder-child-chapter-links";
         private const string DescriptionName = "vrbuilder-node-description";
+        private const float DescriptionZoomThreshold = 0.75f;
         private const string DestinationName = "vrbuilder-chapter-destination";
         private const string BreadcrumbsName = "vrbuilder-chapter-breadcrumbs";
         private const string ChaptersToggleName = "vrbuilder-chapters-toggle";
@@ -422,7 +424,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             IProcess process = GlobalEditorHandler.GetCurrentProcess();
             bool showDescriptions = projectSettings.ShowNodeDescriptions;
-            bool showPreview = showDescriptions && ChapterViewport.GetZoom(window) >= 0.75f;
+            bool showPreview = showDescriptions && ChapterViewport.GetZoom(window) >= DescriptionZoomThreshold;
             window.rootVisualElement.Query<VisualElement>(className: "ge-node").ForEach(nodeView =>
             {
                 if (!NativeNodeModel.DeclaringType.IsInstanceOfType(nodeView))
@@ -455,17 +457,33 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
                 label = new Label { name = DescriptionName, enableRichText = false, pickingMode = PickingMode.Position };
                 label.style.whiteSpace = WhiteSpace.Normal;
-                label.style.width = Length.Percent(100);
+                // Keep description text out of the node's intrinsic width calculation.
+                label.style.position = Position.Absolute;
+                label.style.left = 0;
+                label.style.right = 0;
+                label.style.top = 0;
                 label.style.paddingLeft = 4;
                 label.style.paddingRight = 4;
-                VisualElement title = nodeView.Q(className: "ge-editable-title-part");
+                VisualElement row = new VisualElement();
+                row.style.borderTopWidth = 1;
+                row.style.borderTopColor = new Color(0f, 0f, 0f, 0.35f);
+                row.style.minHeight = 17;
+                row.style.flexShrink = 0;
+                row.Add(label);
+                VisualElement title = nodeView.Q(className: "ge-node-title-part") ?? nodeView.Q("title-container");
                 while (title != null && title.parent != nodeView)
                 {
                     title = title.parent;
                 }
-                nodeView.Insert(title == null ? 0 : nodeView.IndexOf(title) + 1, label);
-                label.RegisterCallback<GeometryChangedEvent>(_ =>
-                    StepGraphNode.UpdateDescriptionPreview(label, label.tooltip));
+                nodeView.Insert(title == null ? Math.Min(1, nodeView.childCount) : nodeView.IndexOf(title) + 1, row);
+                label.RegisterCallback<GeometryChangedEvent>(evt =>
+                {
+                    if (evt.oldRect.width != evt.newRect.width)
+                    {
+                        StepGraphNode.UpdateDescriptionPreview(label, label.tooltip);
+                    }
+                    row.style.height = evt.newRect.height + 1;
+                });
                 label.RegisterCallback<PointerDownEvent>(evt =>
                 {
                     if (evt.button == 0 && evt.clickCount == 2 && !EditorApplication.isPlayingOrWillChangePlaymode)
@@ -482,7 +500,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 editor.style.display = showDescriptions ? DisplayStyle.Flex : DisplayStyle.None;
             }
             bool visible = showPreview && editor == null && !string.IsNullOrWhiteSpace(step.Data.Description);
-            label.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            label.parent.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
             if (label.tooltip != step.Data.Description)
             {
                 label.tooltip = step.Data.Description;
@@ -492,12 +510,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         private static void EditNodeDescription(Label label, IChapter chapter, IStep step)
         {
-            VisualElement parent = label.parent;
+            VisualElement row = label.parent;
+            VisualElement parent = row.parent;
             TextField editor = new TextField { name = DescriptionName + "-editor", multiline = true, value = step.Data.Description };
             editor.style.width = label.layout.width;
             editor.style.whiteSpace = WhiteSpace.Normal;
-            parent.Insert(parent.IndexOf(label) + 1, editor);
-            label.style.display = DisplayStyle.None;
+            parent.Insert(parent.IndexOf(row) + 1, editor);
+            row.style.display = DisplayStyle.None;
 
             editor.RegisterCallback<FocusOutEvent>(_ => Finish(true));
             editor.RegisterCallback<KeyDownEvent>(evt =>
@@ -664,8 +683,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     {
                         if (path?.Chapter is IChapter pathChapter)
                         {
-                            string label = pathChapter.Data.Name + (path.IsOptional ? " (Optional)" : string.Empty);
-                            yield return (pathChapter.Id, label, false, path.IsOptional);
+                            yield return (pathChapter.Id, pathChapter.Data.Name, false, path.IsOptional);
                         }
                     }
                 }
