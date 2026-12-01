@@ -72,7 +72,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
-        private void OnNativeStepSelected(ChapterPreviewGraph graph, Guid stepId)
+        private void OnNativeStepSelected(ChapterPreviewGraph graph, Guid? stepId)
         {
             IChapter chapter = graph.GetActiveChapter();
             if (chapter == null || chapter != sourceChapter)
@@ -80,8 +80,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 return;
             }
 
-            IStep step = chapter.Data.Steps.FirstOrDefault(candidate => candidate.Id == stepId);
-            if (step == null || step == GlobalEditorHandler.GetCurrentStep())
+            IStep step = stepId.HasValue ? chapter.Data.Steps.FirstOrDefault(candidate => candidate.Id == stepId.Value) : null;
+            if (step == GlobalEditorHandler.GetCurrentStep())
             {
                 return;
             }
@@ -89,7 +89,15 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             updatingFromNativeSelection = true;
             try
             {
-                GlobalEditorHandler.ChangeCurrentStep(step);
+                if (step == null)
+                {
+                    SessionState.SetString(SelectionKey(chapter), string.Empty);
+                    GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, null);
+                }
+                else
+                {
+                    GlobalEditorHandler.ChangeCurrentStep(step);
+                }
             }
             finally
             {

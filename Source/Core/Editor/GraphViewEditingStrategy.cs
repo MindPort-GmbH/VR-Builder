@@ -198,7 +198,13 @@ namespace VRBuilder.Core.Editor
 
             if (!TryOpenGraphToolkit(chapter))
             {
-                return false;
+                if (!IsGraphToolkitOpen)
+                {
+                    return false;
+                }
+
+                EditorUtility.DisplayDialog("VR Builder Process Editor", "The search result could not be opened in the current Process Editor.", "OK");
+                return true;
             }
 
             CloseGraphViewForSwitch();

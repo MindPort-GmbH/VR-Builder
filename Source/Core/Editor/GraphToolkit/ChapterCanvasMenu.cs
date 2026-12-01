@@ -42,6 +42,21 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         internal static void Attach(EditorWindow window)
         {
             VisualElement root = window.rootVisualElement;
+            root.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (evt.button == 0 && IsReadOnlyCanvas(evt.target))
+                {
+                    evt.StopImmediatePropagation();
+                }
+            }, TrickleDown.TrickleDown);
+            root.RegisterCallback<ContextualMenuPopulateEvent>(evt =>
+            {
+                if (IsReadOnlyCanvas(evt.target))
+                {
+                    evt.menu.MenuItems().Clear();
+                    evt.StopImmediatePropagation();
+                }
+            }, TrickleDown.TrickleDown);
             root.RegisterCallback<ContextualMenuPopulateEvent, EditorWindow>(Populate, window);
             root.RegisterCallback<ValidateCommandEvent, EditorWindow>(Validate, window, TrickleDown.TrickleDown);
             root.RegisterCallback<ExecuteCommandEvent, EditorWindow>(Execute, window, TrickleDown.TrickleDown);
@@ -164,6 +179,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         private static void Execute(ExecuteCommandEvent evt, EditorWindow window)
         {
+            if (IsReadOnlyCanvas(evt.target) || IsReadOnlyCanvas(window.rootVisualElement.focusController?.focusedElement))
+            {
+                evt.StopImmediatePropagation();
+                return;
+            }
+
             if (CanEditSelection(window, evt.target, evt.commandName, out ChapterStepNode[] selection))
             {
                 evt.StopImmediatePropagation();
@@ -173,6 +194,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         private static void OnKeyDown(KeyDownEvent evt, EditorWindow window)
         {
+            if (IsReadOnlyCanvas(evt.target))
+            {
+                evt.StopImmediatePropagation();
+                return;
+            }
+
             if (evt.keyCode == KeyCode.Delete && CanEditSelection(window, evt.target, "Delete", out ChapterStepNode[] selection))
             {
                 evt.StopImmediatePropagation();
@@ -270,6 +297,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 element = element.parent;
             }
             return element;
+        }
+
+        private static bool IsReadOnlyCanvas(IEventHandler target)
+        {
+            return EditorApplication.isPlayingOrWillChangePlaymode &&
+                FindAncestor(target as VisualElement, GraphView) != null;
         }
 
         private static ChapterStepNode NodeAt(VisualElement element)

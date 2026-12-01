@@ -153,11 +153,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             foreach (string current in legacy)
             {
                 string stem = Path.GetFileNameWithoutExtension(current);
-                string name = Guid.TryParseExact(stem, "N", out Guid id) && names.TryGetValue(id, out string chapterName)
-                    ? chapterName : stem;
+                if (!Guid.TryParseExact(stem, "N", out Guid id) || !names.TryGetValue(id, out string name))
+                {
+                    continue;
+                }
                 try
                 {
-                    // Legacy files from other processes keep their old name until their chapter is opened.
                     Move(current, AvailablePath(name, current));
                 }
                 catch (IOException exception)

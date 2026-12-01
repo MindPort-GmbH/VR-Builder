@@ -121,10 +121,26 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
         internal static bool TrySaveCanvas(ChapterPreviewGraph graph, IChapter chapter, Func<bool> save, out string message)
         {
+            if (!TryWithCanvasDraft(graph, chapter, save, out IRevertableCommand draft, out message))
+            {
+                return false;
+            }
+
+            if (draft != null)
+            {
+                RevertableChangesHandler.Do(draft);
+            }
+            return true;
+        }
+
+        internal static bool TryWithCanvasDraft(ChapterPreviewGraph graph, IChapter chapter, Func<bool> action,
+            out IRevertableCommand draft, out string message)
+        {
+            draft = null;
             message = null;
             if (!graph.HasUnappliedChanges(chapter))
             {
-                return save();
+                return action();
             }
 
             var edits = new List<IRevertableCommand>();
@@ -150,14 +166,14 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     applied++;
                     edit.Do();
                 }
-                if (!save())
+                if (!action())
                 {
                     return false;
                 }
             }
             finally
             {
-                // Keep the canvas draft intact until the process file has been written.
+                // A failed operation must leave the model and canvas draft as they were.
                 while (applied > 0)
                 {
                     edits[--applied].Undo();
@@ -167,13 +183,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             if (edits.Count != 0)
             {
-                RevertableChangesHandler.Do(new ProcessCommand(() => edits.ForEach(edit => edit.Do()), () =>
+                draft = new ProcessCommand(() => edits.ForEach(edit => edit.Do()), () =>
                 {
                     for (int index = edits.Count - 1; index >= 0; index--)
                     {
                         edits[index].Undo();
                     }
-                }));
+                });
             }
             return true;
         }
