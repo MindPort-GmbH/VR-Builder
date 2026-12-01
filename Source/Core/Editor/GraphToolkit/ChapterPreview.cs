@@ -5,6 +5,7 @@ using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEditor.Overlays;
 using UnityEngine;
+using UnityEngine.UIElements;
 using VRBuilder.Core.Editor.UI.GraphView;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
@@ -15,6 +16,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
     internal sealed class ChapterPreview : IGraphToolkitProcessView
     {
         internal const string CacheFolder = ChapterGraphFiles.Folder;
+        private const string WindowBoundsKey = "VRBuilder.GraphToolkit.ProcessEditor.WindowBounds";
         private IChapter sourceChapter;
         private ChapterViewport viewport;
         private bool updatingFromNativeSelection;
@@ -49,6 +51,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
                 ChapterNavigationView.Attach(window);
                 ChapterCanvasMenu.Attach(window);
+                TrackWindowBounds(window, restore: false);
                 IStep step = RestoreSelection(chapter);
                 GlobalEditorHandler.RestoreGraphToolkitChapter(chapter, step);
                 viewport?.SelectStep(step?.Id);
@@ -135,6 +138,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                     ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(sourceChapter));
                 ChaptersOverlay chapters = previous?.overlayCanvas.overlays.OfType<ChaptersOverlay>().FirstOrDefault();
                 SaveData chaptersLayout = chapters == null ? null : new SaveData(chapters);
+                RememberWindowBounds(previous);
                 viewport?.Capture();
                 if (!Open(chapter))
                 {
@@ -148,6 +152,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 {
                     ChapterNavigationView.Attach(opened, chaptersLayout);
                     ChapterCanvasMenu.Attach(opened);
+                    TrackWindowBounds(opened, restore: true);
                 }
                 foreach (EditorWindow window in previousWindows)
                 {
@@ -193,6 +198,47 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             GraphDatabase.SaveGraph(graph);
         }
 
+        private static void TrackWindowBounds(EditorWindow window, bool restore)
+        {
+            if (restore && !window.docked && EditorPrefs.HasKey(WindowBoundsKey + ".width"))
+            {
+                window.position = new Rect(
+                    EditorPrefs.GetFloat(WindowBoundsKey + ".x"), EditorPrefs.GetFloat(WindowBoundsKey + ".y"),
+                    EditorPrefs.GetFloat(WindowBoundsKey + ".width"), EditorPrefs.GetFloat(WindowBoundsKey + ".height"));
+            }
+
+            var root = window.rootVisualElement;
+            root.schedule.Execute(() => RememberWindowBounds(window)).Every(250);
+            root.RegisterCallback<DetachFromPanelEvent>(evt =>
+            {
+                if (evt.target == root)
+                {
+                    RememberWindowBounds(window);
+                }
+            });
+        }
+
+        private static void RememberWindowBounds(EditorWindow window)
+        {
+            if (window == null || window.docked || window.maximized)
+            {
+                return;
+            }
+
+            Rect bounds = window.position;
+            if (bounds.width <= 0 || bounds.height <= 0 || EditorPrefs.GetFloat(WindowBoundsKey + ".width") == bounds.width &&
+                EditorPrefs.GetFloat(WindowBoundsKey + ".height") == bounds.height &&
+                EditorPrefs.GetFloat(WindowBoundsKey + ".x") == bounds.x && EditorPrefs.GetFloat(WindowBoundsKey + ".y") == bounds.y)
+            {
+                return;
+            }
+
+            EditorPrefs.SetFloat(WindowBoundsKey + ".x", bounds.x);
+            EditorPrefs.SetFloat(WindowBoundsKey + ".y", bounds.y);
+            EditorPrefs.SetFloat(WindowBoundsKey + ".width", bounds.width);
+            EditorPrefs.SetFloat(WindowBoundsKey + ".height", bounds.height);
+        }
+
         bool IGraphToolkitProcessView.Close()
         {
             viewport?.Capture();
@@ -200,6 +246,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             EditorWindow[] windows = PreviewWindows().ToArray();
             foreach (EditorWindow window in windows)
             {
+                RememberWindowBounds(window);
                 window.Close();
             }
 

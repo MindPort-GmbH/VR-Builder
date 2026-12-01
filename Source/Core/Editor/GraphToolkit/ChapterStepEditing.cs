@@ -64,6 +64,91 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             });
         }
 
+        internal static IRevertableCommand CreateGroupCommand(ChapterPreviewGraph graph, IChapter chapter,
+            IEnumerable<Guid> selection, Vector2 position, out string message)
+        {
+            if (!ProcessGraphCommands.TrySaveCanvas(graph, chapter, () => true, out message))
+            {
+                return null;
+            }
+
+            var ids = selection.ToHashSet();
+            IStep[] original = chapter.Data.Steps.ToArray();
+            IStep[] selected = original.Where(step => ids.Contains(step.Id)).ToArray();
+            if (selected.Length == 0)
+            {
+                return null;
+            }
+
+            var incoming = Links(original.Where(step => !ids.Contains(step.Id)), id => ids.Contains(id));
+            var outgoing = Links(selected, id => id != Guid.Empty && !ids.Contains(id));
+            IStep originalEntry = chapter.Data.FirstStep;
+            bool movesEntry = originalEntry != null && ids.Contains(originalEntry.Id);
+            Guid[] entries = incoming.Select(link => link.id)
+                .Concat(movesEntry ? new[] { originalEntry.Id } : Array.Empty<Guid>()).Distinct().ToArray();
+            Guid[] exits = outgoing.Select(link => link.id).Distinct().ToArray();
+            if (entries.Length > 1 || exits.Length > 1)
+            {
+                message = "A Step Group needs a single entry Step and a single destination after the group.";
+                return null;
+            }
+
+            IStep group = EntityFactory.CreateStep("Step Group", position, "stepGroup");
+            IChapter nested = group.Data.Behaviors.Data.Behaviors.OfType<ExecuteChapterBehavior>().Single().Data.Chapter;
+            nested.Data.FirstStep = entries.Length == 0 ? selected[0] : selected.Single(step => step.Id == entries[0]);
+            nested.Data.Steps = selected.ToList();
+            if (outgoing.Length != 0)
+            {
+                var target = group.Data.Transitions.Data.Transitions[0].Data.TargetStepReference;
+                IStep destination = outgoing[0].target ?? original.FirstOrDefault(step => step.Id == exits[0]);
+                if (destination == null)
+                {
+                    target.Set(exits[0]);
+                }
+                else
+                {
+                    target.Set(destination);
+                }
+            }
+            IStep[] parents = original.Where(step => !ids.Contains(step.Id)).Append(group).ToArray();
+            return new ProcessCommand(() => Update(true), () => Update(false));
+
+            static (ITransition transition, Guid id, IStep target)[] Links(IEnumerable<IStep> steps, Func<Guid, bool> matches)
+            {
+                return steps.SelectMany(step => step.Data.Transitions.Data.Transitions)
+                    .Where(transition => matches(transition.Data.TargetStepReference.Id))
+                    .Select(transition => (transition, transition.Data.TargetStepReference.Id, transition.Data.TargetStepReference.Entity))
+                    .ToArray();
+            }
+
+            void Update(bool grouping)
+            {
+                foreach (var link in incoming.Concat(outgoing))
+                {
+                    if (!grouping && link.target == null)
+                    {
+                        link.transition.Data.TargetStepReference.Set(link.id);
+                    }
+                    else
+                    {
+                        link.transition.Data.TargetStepReference.Set(grouping
+                            ? (ids.Contains(link.id) ? group : null) : link.target);
+                    }
+                }
+
+                foreach (IStep step in grouping ? selected : new[] { group })
+                {
+                    ClearSelection(chapter, step);
+                }
+                chapter.Data.Steps = (grouping ? parents : original).ToList();
+                chapter.Data.FirstStep = grouping && movesEntry ? group : originalEntry;
+                if (graph.Displays(chapter))
+                {
+                    ChapterPreview.UpdateGraph(graph, () => graph.Rebuild(chapter));
+                }
+            }
+        }
+
         internal static IRevertableCommand CreateCopyCommand(ChapterPreviewGraph graph, IChapter chapter,
             IReadOnlyList<IStep> copiedSteps, Vector2 offset, out string message)
         {

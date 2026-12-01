@@ -72,6 +72,11 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             if (selection.Length != 0)
             {
+                Vector2 groupPosition = content.WorldToLocal(evt.mousePosition);
+                evt.menu.AppendAction("Make Group", _ =>
+                    ProcessGraphCommands.Apply(window, (ChapterPreviewGraph activeGraph, IChapter chapter, out string message) =>
+                        ChapterStepEditing.CreateGroupCommand(activeGraph, chapter,
+                            selection.Select(node => Guid.ParseExact(node.StepId, "N")), groupPosition, out message)));
                 InsertSelectionAction("Cut");
                 InsertSelectionAction("Copy");
                 InsertSelectionAction("Duplicate");
