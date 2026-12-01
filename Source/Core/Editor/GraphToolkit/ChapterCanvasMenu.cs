@@ -6,6 +6,7 @@ using Unity.GraphToolkit.Editor;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
+using VRBuilder.Core.Behaviors;
 
 namespace VRBuilder.Core.Editor.GraphToolkit
 {
@@ -65,9 +66,20 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             var items = evt.menu.MenuItems();
             ChapterStepNode[] selection = ChapterViewport.SelectedSteps(window);
-            if (NodeAt(target) is ChapterStepNode clicked && !selection.Contains(clicked))
+            ChapterStepNode clicked = NodeAt(target);
+            if (clicked != null && !selection.Contains(clicked))
             {
                 selection = new[] { clicked };
+            }
+
+            IStep parallelStep = clicked == null ? null : graph.GetActiveChapter().Data.Steps
+                .FirstOrDefault(step => step.Id.ToString("N") == clicked.StepId);
+            if (parallelStep?.StepMetadata.StepType == "parallelExecution" &&
+                parallelStep.Data.Behaviors.Data.Behaviors.OfType<ExecuteChaptersBehavior>().Any())
+            {
+                evt.menu.AppendAction("Add Parallel Path", _ =>
+                    ProcessGraphCommands.Apply(window, (ChapterPreviewGraph activeGraph, IChapter chapter, out string message) =>
+                        ChapterSpecialStepEditing.AddParallelPath(activeGraph, chapter, parallelStep.Id, out message)));
             }
 
             if (selection.Length != 0)
