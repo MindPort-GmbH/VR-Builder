@@ -78,6 +78,12 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
         }
 
+        internal static float GetZoom(EditorWindow window)
+        {
+            object graphView = Native?.View.GetValue(window);
+            return graphView != null && Native.Zoom.GetValue(graphView) is float zoom ? zoom : 1f;
+        }
+
         private static object GetGraphState(EditorWindow window)
         {
             object graphView = Native?.View.GetValue(window);
