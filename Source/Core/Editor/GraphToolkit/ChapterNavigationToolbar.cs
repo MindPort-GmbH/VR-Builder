@@ -37,14 +37,6 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             IProcess process = GlobalEditorHandler.GetCurrentProcess();
-            menu.AddItem(new GUIContent("Reload Chapter from Process"), false, () =>
-            {
-                if (graph.GetActiveChapter() == current)
-                {
-                    ChapterPreview.Reload(graph, current);
-                }
-            });
-            menu.AddSeparator(string.Empty);
             foreach ((Guid id, string label) in TopLevelChoices(process))
             {
                 menu.AddItem(new GUIContent(label), id == current.Id, () => RequestChapter(graph, process, id));
