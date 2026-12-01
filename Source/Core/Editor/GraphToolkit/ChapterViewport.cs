@@ -26,6 +26,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private Guid? requestedStep;
         private int selectionAttempts;
         private IVisualElementScheduledItem selectionUpdate;
+        private IVisualElementScheduledItem initialization;
 
         private ChapterViewport(EditorWindow window, Guid chapterId, Action<ChapterPreviewGraph, Guid> selectionChanged)
         {
@@ -43,7 +44,8 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
             ChapterViewport viewport = new ChapterViewport(window, chapterId, selectionChanged);
             // Unity frames the canvas during its initial layout. Restore after that pass.
-            window.rootVisualElement.schedule.Execute(viewport.Initialize).ExecuteLater(100);
+            viewport.initialization = window.rootVisualElement.schedule.Execute(viewport.Initialize);
+            viewport.initialization.ExecuteLater(100);
             return viewport;
         }
 
@@ -157,7 +159,17 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private void OnDetach(DetachFromPanelEvent evt)
         {
             Capture();
+            Detach();
+        }
+
+        internal void Detach()
+        {
+            initialization?.Pause();
             selectionUpdate?.Pause();
+            if (window != null)
+            {
+                window.rootVisualElement.UnregisterCallback<DetachFromPanelEvent>(OnDetach);
+            }
             view = null;
         }
 

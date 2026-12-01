@@ -4,7 +4,6 @@ using System.Linq;
 using System.Reflection;
 using Unity.GraphToolkit.Editor;
 using UnityEditor;
-using UnityEditor.Overlays;
 using UnityEngine;
 using VRBuilder.Core.Editor.UI.GraphView;
 
@@ -133,37 +132,30 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 EditorWindow[] previousWindows = PreviewWindows().ToArray();
                 foreach (EditorWindow window in previousWindows)
                 {
-                    if (sourceChapter == chapter && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && graph.Displays(chapter))
+                    if (((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter))
                     {
+                        if (sourceChapter != chapter)
+                        {
+                            BindChapter(window, chapter);
+                        }
                         window.Focus();
                         return true;
                     }
                 }
 
-                EditorWindow previous = previousWindows.FirstOrDefault(window =>
-                    ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(sourceChapter));
-                ChaptersOverlay chapters = previous?.overlayCanvas.overlays.OfType<ChaptersOverlay>().FirstOrDefault();
-                SaveData chaptersLayout = chapters == null ? null : new SaveData(chapters);
+                EditorWindow previous = previousWindows.FirstOrDefault();
                 viewport?.Capture();
-                if (!Open(chapter))
+                MigrateLegacyGraphs();
+                if (!TryOpenWindow(Build(chapter), previous, out EditorWindow opened))
                 {
                     return false;
                 }
 
-                sourceChapter = chapter;
-                EditorWindow opened = PreviewWindows().FirstOrDefault(window => ((ChapterPreviewGraph)((IGraphWindow)window).Graph).Displays(chapter));
-                viewport = opened != null ? ChapterViewport.Attach(opened, chapter.Id, OnNativeStepSelected) : null;
-                if (opened != null)
+                BindChapter(opened, chapter);
+                if (previous == null)
                 {
-                    ChapterNavigationView.Attach(opened, chaptersLayout);
+                    ChapterNavigationView.Attach(opened);
                     ChapterCanvasMenu.Attach(opened);
-                }
-                foreach (EditorWindow window in previousWindows)
-                {
-                    if (window != null && ((IGraphWindow)window).Graph is ChapterPreviewGraph graph && !graph.Displays(chapter))
-                    {
-                        window.Close();
-                    }
                 }
 
                 return true;
@@ -174,6 +166,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
                 UnityEngine.Debug.LogException(exception);
                 return false;
             }
+        }
+
+        private void BindChapter(EditorWindow window, IChapter chapter)
+        {
+            viewport?.Detach();
+            sourceChapter = chapter;
+            viewport = ChapterViewport.Attach(window, chapter.Id, OnNativeStepSelected);
         }
 
         void IGraphToolkitProcessView.RefreshStep(IChapter chapter, IStep step)
@@ -206,6 +205,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         bool IGraphToolkitProcessView.Close()
         {
             viewport?.Capture();
+            viewport?.Detach();
             viewport = null;
             EditorWindow[] windows = PreviewWindows().ToArray();
             foreach (EditorWindow window in windows)
@@ -227,14 +227,9 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             return PreviewWindows().OfType<IGraphWindow>().Select(window => window.Graph).OfType<ChapterPreviewGraph>().FirstOrDefault();
         }
 
-        private static bool Open(IChapter chapter)
+        private static bool TryOpenWindow(ChapterPreviewGraph graph, EditorWindow previous, out EditorWindow window)
         {
-            MigrateLegacyGraphs();
-            return TryOpenWindow(Build(chapter));
-        }
-
-        private static bool TryOpenWindow(ChapterPreviewGraph graph)
-        {
+            window = null;
             Type modelType = Toolkit.GetType("Unity.GraphToolkit.Editor.GraphModel");
             Type commandType = Toolkit.GetType("Unity.GraphToolkit.CSO.ICommand");
             if (GraphTool == null || modelType == null ||
@@ -254,10 +249,13 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
 
             // Show the window normally, then load the graph through GTK's native command.
-            EditorWindow window = (EditorWindow)ScriptableObject.CreateInstance(ToolkitWindow);
+            window = previous ?? (EditorWindow)ScriptableObject.CreateInstance(ToolkitWindow);
             try
             {
-                window.Show();
+                if (previous == null)
+                {
+                    window.Show();
+                }
                 object command = load.Invoke(new[] { model, null, Activator.CreateInstance(LoadStrategy), -1, string.Empty });
                 dispatch.Invoke(GraphTool.GetValue(window), new[] { command, Activator.CreateInstance(Diagnostics) });
                 window.Focus();
@@ -265,7 +263,10 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             }
             catch
             {
-                window.Close();
+                if (previous == null)
+                {
+                    window.Close();
+                }
                 throw;
             }
         }

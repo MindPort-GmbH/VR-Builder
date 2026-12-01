@@ -47,7 +47,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             this.window = window;
         }
 
-        internal static void Attach(EditorWindow window, SaveData chaptersLayout = null)
+        internal static void Attach(EditorWindow window)
         {
             VisualElement root = window.rootVisualElement;
             root.schedule.Execute(() =>
@@ -60,17 +60,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
 
                 ChaptersOverlay chapters = new ChaptersOverlay();
                 window.overlayCanvas.Add(chapters);
-                if (chaptersLayout != null)
-                {
-                    // Unity hides the root during restore. Start hidden so restoring a visible panel
-                    // goes through the display setter and shows the root again.
-                    chapters.displayed = false;
-                    window.overlayCanvas.RestoreOverlay(chapters, chaptersLayout);
-                }
-                else
-                {
-                    chapters.displayed = SessionState.GetBool(ChaptersVisibleKey, true);
-                }
+                chapters.displayed = SessionState.GetBool(ChaptersVisibleKey, true);
 
                 if (chapters.displayed && chapters.rootVisualElement.style.display.value == DisplayStyle.None)
                 {
