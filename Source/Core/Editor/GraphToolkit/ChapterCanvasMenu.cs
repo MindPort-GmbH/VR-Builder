@@ -17,6 +17,7 @@ namespace VRBuilder.Core.Editor.GraphToolkit
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         private static readonly Assembly Toolkit = typeof(IGraphWindow).Assembly;
         private static readonly Type GraphView = Toolkit.GetType("Unity.GraphToolkit.Editor.GraphView");
+        private static readonly Type CommandMenuNames = Toolkit.GetType("Unity.GraphToolkit.InternalBridge.CommandMenuItemNames");
         private static readonly Type NodeView = Toolkit.GetType("Unity.GraphToolkit.Editor.NodeView");
         private static readonly PropertyInfo ViewModel = NodeView?.GetProperty("NodeModel", Instance);
         private static readonly MethodInfo ActivateRename = NodeView?.GetMethod("ActivateRename", Instance);
@@ -116,16 +117,23 @@ namespace VRBuilder.Core.Editor.GraphToolkit
             void InsertSelectionAction(string actionName)
             {
                 string label = L10n.Tr(actionName);
-                int itemIndex = items.FindIndex(item => item is DropdownMenuAction action && action.name == label);
+                string nativeLabel = CommandMenuNames?.GetProperty(actionName,
+                    BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(null) as string;
+                bool Matches(DropdownMenuItem item) => item is DropdownMenuAction action &&
+                    (action.name == nativeLabel || action.name == label ||
+                        action.name.StartsWith(label + "\t", StringComparison.Ordinal));
+                int itemIndex = items.FindIndex(Matches);
+                string displayLabel = label;
                 if (itemIndex >= 0)
                 {
-                    items.RemoveAt(itemIndex);
+                    displayLabel = ((DropdownMenuAction)items[itemIndex]).name;
+                    items.RemoveAll(Matches);
                 }
                 else
                 {
                     itemIndex = items.Count;
                 }
-                evt.menu.InsertAction(itemIndex, label, _ => EditSelection(window, actionName, selection));
+                evt.menu.InsertAction(itemIndex, displayLabel, _ => EditSelection(window, actionName, selection));
             }
         }
 
