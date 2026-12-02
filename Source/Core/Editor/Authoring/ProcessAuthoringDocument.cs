@@ -15,6 +15,9 @@ namespace VRBuilder.Core.Editor.Authoring
     /// <summary>A native process and its PEF editor store, shared by authoring tool adapters.</summary>
     public sealed class ProcessAuthoringDocument
     {
+        private const string MechanicsFileSuffix = ".mech.yaml";
+        private static readonly string[] ProcessFileSuffixes = { MechanicsFileSuffix, ".layout.yaml", ".user.yaml" };
+
         private readonly IPefFileSystem files;
         private readonly AuthoringFileTransaction stagedFiles;
         private readonly PefProcessStore store;
@@ -57,15 +60,17 @@ namespace VRBuilder.Core.Editor.Authoring
             }
 
             var document = new ProcessAuthoringDocument(directory, files ?? new PefFileSystem());
-            if (document.files.Exists(document.Directory + "/" + name + ".mech.yaml"))
+            document.knownFiles = document.Snapshot();
+            if (ProcessFileSuffixes.Any(suffix => document.knownFiles.ContainsKey(name + suffix)) ||
+                ProcessPathsAndMetadata().Any(suffix => document.files.Exists(document.Directory + "/" + name + suffix)) ||
+                document.files.ListFileNames(document.Directory).Any(file => IsRootBackupOrMetadata(name, file)))
             {
-                throw new IOException("A process with this name already exists. Open it or choose another name.");
+                throw new IOException("A process file with this name already exists. Open the existing process or choose another name.");
             }
 
             document.Process = EntityFactory.CreateProcess(name);
             document.savedName = name;
             ProcessAuthoringOperations.InitializeOwnership(document.Process);
-            document.knownFiles = document.Snapshot();
             return document;
         }
 
@@ -96,7 +101,7 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>
-        /// Saves explicitly. External file changes refuse the save; failed writes restore previous bytes.
+        /// Saves explicitly. External file changes refuse the save; failed writes roll back file contents and renames.
         /// Model Undo affects the in-memory process and can be persisted with a subsequent Save.
         /// </summary>
         public void Save()
@@ -106,27 +111,19 @@ namespace VRBuilder.Core.Editor.Authoring
             RequireUnchangedFiles();
             string name = Process.Data.Name;
             bool renamed = !string.Equals(name, savedName, StringComparison.Ordinal);
-            if (renamed && new[] { ".mech.yaml", ".layout.yaml", ".user.yaml" }.Any(suffix => knownFiles.ContainsKey(name + suffix)))
-            {
-                throw new IOException("Renaming would overwrite an existing process file. Choose an unused process name.");
-            }
-
             stagedFiles.Begin(knownFiles.ToDictionary(item => Directory.TrimEnd('/') + "/" + item.Key, item => item.Value, StringComparer.Ordinal));
             PefFormRecord previousForm = serializer.FormRecordOf(Process)?.Clone();
 
             try
             {
+                if (renamed)
+                {
+                    StageRename(name);
+                }
+
                 if (!store.Save(Directory, Process))
                 {
                     throw new InvalidOperationException("The process was not saved. " + string.Join(" ", diagnostics));
-                }
-
-                if (renamed)
-                {
-                    foreach (string suffix in new[] { ".mech.yaml", ".layout.yaml", ".user.yaml" })
-                    {
-                        stagedFiles.Delete(Directory.TrimEnd('/') + "/" + savedName + suffix);
-                    }
                 }
 
                 Dictionary<string, byte[]> committed = stagedFiles.Commit();
@@ -144,6 +141,55 @@ namespace VRBuilder.Core.Editor.Authoring
             {
                 stagedFiles.Discard();
             }
+        }
+
+        private void StageRename(string name)
+        {
+            string refusal = PefProcessFileNames.ProcessNameRefusal(name);
+            if (refusal != null)
+            {
+                throw new InvalidOperationException(refusal);
+            }
+
+            // Use the saved YAML names even if one disappears while planning, so commit checks its expected bytes.
+            var otherFiles = files.ListFileNames(Directory)
+                .Where(file => !file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)).ToArray();
+            IEnumerable<string> fileNames = knownFiles.ContainsKey(savedName + MechanicsFileSuffix)
+                ? knownFiles.Keys.Concat(otherFiles)
+                : Enumerable.Empty<string>();
+            IReadOnlyList<PefFileMove> moves = PefProcessRename.PlanOwnFiles(fileNames, savedName, name);
+            var moveSources = new HashSet<string>(moves.Select(move => move.From), StringComparer.Ordinal);
+            var moveTargets = new HashSet<string>(moves.Select(move => move.To), StringComparer.Ordinal);
+            foreach (string backup in otherFiles.Where(file => IsRootBackupOrMetadata(name, file) && !moveSources.Contains(file)))
+            {
+                stagedFiles.RequireRenameTargetAvailable(Directory + "/" + backup);
+            }
+
+            foreach (string suffix in ProcessPathsAndMetadata())
+            {
+                string target = name + suffix;
+                if (!moveTargets.Contains(target))
+                {
+                    stagedFiles.RequireRenameTargetAvailable(Directory + "/" + target);
+                }
+            }
+
+            foreach (PefFileMove move in moves)
+            {
+                stagedFiles.Move(Directory + "/" + move.From, Directory + "/" + move.To);
+            }
+        }
+
+        private static IEnumerable<string> ProcessPathsAndMetadata() =>
+            ProcessFileSuffixes.SelectMany(suffix => new[] { suffix, suffix + ".meta" });
+
+        private static bool IsRootBackupOrMetadata(string name, string file)
+        {
+            const string metadataSuffix = ".meta";
+            string backup = file.EndsWith(metadataSuffix, StringComparison.OrdinalIgnoreCase)
+                ? file.Substring(0, file.Length - metadataSuffix.Length)
+                : file;
+            return PefBackup.IsBackupOf(name + MechanicsFileSuffix, backup, out _);
         }
 
         private Dictionary<string, byte[]> Snapshot()
