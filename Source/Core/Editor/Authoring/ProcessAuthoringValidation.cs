@@ -313,13 +313,14 @@ namespace VRBuilder.Core.Editor.Authoring
                 ProcessSerializerV5.GetDefaultRegistry(), new PefParameterObjectMapper());
     }
 
-    internal sealed class ProcessAuthoringParameterException : ArgumentException
+    /// <summary>An invalid persisted parameter and its actionable diagnostic.</summary>
+    public sealed class ProcessAuthoringParameterException : ArgumentException
     {
         internal ProcessAuthoringParameterException(ProcessAuthoringDiagnostic diagnostic) : base(diagnostic.Message)
         {
             Diagnostic = diagnostic;
         }
 
-        internal ProcessAuthoringDiagnostic Diagnostic { get; }
+        public ProcessAuthoringDiagnostic Diagnostic { get; }
     }
 }
