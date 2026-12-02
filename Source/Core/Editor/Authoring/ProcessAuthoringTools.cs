@@ -78,7 +78,7 @@ namespace VRBuilder.Core.Editor.Authoring
                         ["operations"] = new JObject
                         {
                             ["addChapter"] = "parentId of process or parallel chapter behavior, name, optional index and isOptional.",
-                            ["addStep"] = "parentId of chapter, name, optional index.",
+                            ["addStep"] = "parentId of chapter, name, optional index. Creates a step with one unconditional terminal transition. Use read after creation to find and configure or remove that transition before adding alternatives.",
                             ["addTransition"] = "parentId of step, optional index.",
                             ["addBehavior"] = "parentId of step or behavior sequence, typeKey, optional index.",
                             ["addCondition"] = "parentId of transition, typeKey, optional index.",
