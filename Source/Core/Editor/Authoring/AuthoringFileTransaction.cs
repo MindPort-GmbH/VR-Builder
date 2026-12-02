@@ -8,7 +8,7 @@ using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor.Authoring
 {
-    /// <summary>Stages a PEF store save and compensates file writes when committing fails.</summary>
+    /// <summary>Stages a PEF store save and compensates file moves and writes when committing fails.</summary>
     internal sealed class AuthoringFileTransaction : IPefFileSystem
     {
         private sealed class FileConflictException : IOException
@@ -17,6 +17,8 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         private readonly IPefFileSystem files;
+        private readonly List<(string Source, string Target)> moves = new List<(string Source, string Target)>();
+        private readonly Dictionary<string, byte[]> moved = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, byte[]> original = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         private readonly Dictionary<string, byte[]> pending = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         private IReadOnlyDictionary<string, byte[]> baseline;
@@ -29,6 +31,7 @@ namespace VRBuilder.Core.Editor.Authoring
         public byte[] ReadOrNull(string path)
         {
             if (pending.TryGetValue(path, out byte[] value)) return value;
+            if (moved.TryGetValue(path, out value)) return value;
             return baseline != null ? Expected(path) : files.ReadOrNull(path);
         }
         public bool Exists(string path) => ReadOrNull(path) != null;
@@ -37,7 +40,7 @@ namespace VRBuilder.Core.Editor.Authoring
         {
             if (!original.ContainsKey(path))
             {
-                original.Add(path, baseline != null ? Expected(path) : files.ReadOrNull(path));
+                original.Add(path, ReadOrNull(path));
             }
 
             pending[path] = data;
@@ -58,18 +61,41 @@ namespace VRBuilder.Core.Editor.Authoring
 
         public void Move(string source, string target)
         {
-            byte[] data = ReadOrNull(source) ?? throw new FileNotFoundException(source);
-            if (!CreateNew(target, data))
+            byte[] data = baseline != null && baseline.TryGetValue(source, out byte[] expected) ? expected : files.ReadOrNull(source);
+            if (data == null)
             {
-                throw new IOException("The destination already exists: " + target);
+                throw new IOException("The process file disappeared during rename: " + source + ". Reload before retrying.");
             }
 
-            Delete(source);
+            RequireRenameTargetAvailable(target, source);
+            moves.Add((source, target));
+            moved.Add(source, null);
+            moved.Add(target, data);
+        }
+
+        internal void RequireRenameTargetAvailable(string target, string source = null)
+        {
+            if (!files.Exists(target))
+            {
+                return;
+            }
+
+            if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+            {
+                var names = files.ListFileNames(Path.GetDirectoryName(target).Replace('\\', '/')).ToList();
+                if (names.Contains(Path.GetFileName(source), StringComparer.Ordinal) &&
+                    !names.Contains(Path.GetFileName(target), StringComparer.Ordinal))
+                {
+                    return;
+                }
+            }
+
+            throw new IOException("Renaming would overwrite an existing process file: " + target + ". Choose an unused process name.");
         }
 
         public IEnumerable<string> ListFileNames(string directory)
         {
-            return files.ListFileNames(directory).Concat(pending.Keys
+            return files.ListFileNames(directory).Concat(moved.Keys.Concat(pending.Keys)
                 .Where(path => string.Equals(Path.GetDirectoryName(path)?.Replace('\\', '/'), directory.TrimEnd('/'), StringComparison.Ordinal))
                 .Select(Path.GetFileName)).Distinct(StringComparer.Ordinal)
                 .Where(name => Exists(directory.TrimEnd('/') + "/" + name));
@@ -80,26 +106,41 @@ namespace VRBuilder.Core.Editor.Authoring
             var committed = baseline == null
                 ? new Dictionary<string, byte[]>(original, StringComparer.Ordinal)
                 : baseline.ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
-            foreach (KeyValuePair<string, byte[]> item in pending)
+            foreach (KeyValuePair<string, byte[]> item in moved.Concat(pending))
             {
                 if (item.Value == null) committed.Remove(item.Key);
                 else committed[item.Key] = item.Value;
             }
 
-            var attempted = new List<string>();
-            var completed = new HashSet<string>(StringComparer.Ordinal);
+            var rollback = new List<Action>();
             try
             {
+                foreach ((string source, string target) in moves)
+                {
+                    byte[] data = moved[target];
+                    RequireFileContents(source, data);
+                    RequireRenameTargetAvailable(target, source);
+                    files.Move(source, target);
+                    rollback.Add(() =>
+                    {
+                        RequireRollbackContents(target, data);
+                        RequireRenameTargetAvailable(source, target);
+                        files.Move(target, source);
+                    });
+                }
+
                 foreach (KeyValuePair<string, byte[]> item in pending)
                 {
-                    if (!Equal(files.ReadOrNull(item.Key), original[item.Key]))
+                    byte[] previous = original[item.Key];
+                    RequireFileContents(item.Key, previous);
+                    bool completed = false;
+                    rollback.Add(() =>
                     {
-                        throw new FileConflictException("The process file changed during save: " + item.Key + ". Reload before retrying.");
-                    }
-
-                    attempted.Add(item.Key);
+                        if (completed) RequireRollbackContents(item.Key, item.Value);
+                        Store(item.Key, previous);
+                    });
                     Store(item.Key, item.Value);
-                    completed.Add(item.Key);
+                    completed = true;
                 }
 
                 return committed;
@@ -107,16 +148,11 @@ namespace VRBuilder.Core.Editor.Authoring
             catch (Exception failure)
             {
                 var failures = new List<Exception> { failure };
-                foreach (string path in attempted.AsEnumerable().Reverse())
+                foreach (Action restore in rollback.AsEnumerable().Reverse())
                 {
                     try
                     {
-                        if (completed.Contains(path) && !Equal(files.ReadOrNull(path), pending[path]))
-                        {
-                            throw new IOException("Rollback preserved an external edit to " + path + ". Reload the process before continuing.");
-                        }
-
-                        Store(path, original[path]);
+                        restore();
                     }
                     catch (Exception restoreFailure)
                     {
@@ -140,6 +176,8 @@ namespace VRBuilder.Core.Editor.Authoring
 
         internal void Discard()
         {
+            moved.Clear();
+            moves.Clear();
             original.Clear();
             pending.Clear();
             baseline = null;
@@ -156,6 +194,22 @@ namespace VRBuilder.Core.Editor.Authoring
         internal static bool Equal(byte[] first, byte[] second)
         {
             return ReferenceEquals(first, second) || first != null && second != null && first.SequenceEqual(second);
+        }
+
+        private void RequireFileContents(string path, byte[] expected)
+        {
+            if (!Equal(files.ReadOrNull(path), expected))
+            {
+                throw new FileConflictException("The process file changed during save: " + path + ". Reload before retrying.");
+            }
+        }
+
+        private void RequireRollbackContents(string path, byte[] expected)
+        {
+            if (!Equal(files.ReadOrNull(path), expected))
+            {
+                throw new IOException("Rollback preserved an external edit to " + path + ". Reload the process before continuing.");
+            }
         }
 
         private void Store(string path, byte[] data)
