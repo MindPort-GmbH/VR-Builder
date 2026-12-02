@@ -35,7 +35,38 @@ namespace VRBuilder.Core.Editor.Authoring
             return new ProcessAuthoringOperation(description, apply, () => { }) { IsSceneOperation = true };
         }
 
+        /// <summary>Annotates apply failures with this operation's zero-based batch index.</summary>
+        public ProcessAuthoringOperation AtIndex(int index)
+        {
+            void ApplyWithIndex()
+            {
+                try
+                {
+                    Apply();
+                }
+                catch (Exception exception)
+                {
+                    throw new ProcessAuthoringBatchException(index, exception);
+                }
+            }
+
+            return IsSceneOperation ? Scene(Description, ApplyWithIndex) :
+                new ProcessAuthoringOperation(Description, ApplyWithIndex, Undo);
+        }
+
         internal void Apply() => apply();
         internal void Undo() => undo();
+    }
+
+    /// <summary>Identifies the operation that failed while preparing or applying a batch.</summary>
+    public sealed class ProcessAuthoringBatchException : Exception
+    {
+        public ProcessAuthoringBatchException(int index, Exception inner)
+            : base($"Operation {index}: {inner.Message}", inner)
+        {
+            Index = index;
+        }
+
+        public int Index { get; }
     }
 }

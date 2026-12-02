@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.Attributes;
@@ -188,14 +187,14 @@ namespace VRBuilder.Core.Editor.Authoring
                 gaps.Add($"Parameter '{parameter.Name}' does not document when a scene reference is required.");
             }
 
-            JToken defaultValue = null;
+            object defaultValue = null;
             if (data != null)
             {
                 try
                 {
                     int messageCount = context.Messages.Count;
                     var node = PefMemberValues.ToNode(parameter, data, parameter.Get(data), parameter.Name, context);
-                    defaultValue = ToJson(node);
+                    defaultValue = ProcessAuthoringModel.Unpack(node);
                     if (messageCount != context.Messages.Count)
                     {
                         gaps.Add($"Parameter '{parameter.Name}' has a default that PEF cannot represent completely.");
@@ -268,32 +267,6 @@ namespace VRBuilder.Core.Editor.Authoring
 
             capability = null;
             cardinality = null;
-        }
-
-        private static JToken ToJson(PefNode node)
-        {
-            if (node == null)
-            {
-                return JValue.CreateNull();
-            }
-
-            switch (node.Kind)
-            {
-                case PefNodeKind.Mapping:
-                    return new JObject(node.Keys.Select((key, index) => new JProperty(key, ToJson(node.ValueAt(index)))));
-                case PefNodeKind.Sequence:
-                    return new JArray(node.Items.Select(ToJson));
-                case PefNodeKind.Text:
-                    return new JValue(node.AsText);
-                case PefNodeKind.Boolean:
-                    return new JValue(node.AsBool);
-                case PefNodeKind.Integer:
-                    return new JValue(node.AsInteger);
-                case PefNodeKind.Float:
-                    return new JValue(node.AsFloat);
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(node));
-            }
         }
     }
 }

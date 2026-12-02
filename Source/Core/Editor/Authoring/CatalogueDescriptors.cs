@@ -1,13 +1,9 @@
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
-using Newtonsoft.Json.Linq;
 
 namespace VRBuilder.Core.Editor.Authoring
 {
     /// <summary>A type that can be installed on a step or transition.</summary>
-    [JsonConverter(typeof(StringEnumConverter))]
     public enum ProcessAuthoringTypeKind
     {
         Behavior,
@@ -20,7 +16,6 @@ namespace VRBuilder.Core.Editor.Authoring
         public string Key { get; internal set; }
         public ProcessAuthoringTypeKind Kind { get; internal set; }
 
-        [JsonIgnore]
         public Type ClrType { get; internal set; }
 
         public string ClrTypeName => ClrType.ToString();
@@ -35,23 +30,16 @@ namespace VRBuilder.Core.Editor.Authoring
     /// <summary>One persisted process parameter in the form accepted by PEF.</summary>
     public sealed class ProcessAuthoringParameterDescriptor
     {
-        private JToken defaultValue;
-
         public string Name { get; internal set; }
         public string DisplayName { get; internal set; }
 
-        [JsonIgnore]
         public Type ValueType { get; internal set; }
 
         public string ValueTypeName => ValueType.ToString();
         public string Description { get; internal set; }
 
-        /// <summary>The value on a newly constructed entity, represented as PEF-compatible JSON.</summary>
-        public JToken DefaultValue
-        {
-            get => defaultValue?.DeepClone();
-            internal set => defaultValue = value;
-        }
+        /// <summary>The default value as detached scalar, list, or map data.</summary>
+        public object DefaultValue { get; internal set; }
 
         public string Units { get; internal set; }
         public double? Minimum { get; internal set; }
