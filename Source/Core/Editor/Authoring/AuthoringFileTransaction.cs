@@ -87,6 +87,7 @@ namespace VRBuilder.Core.Editor.Authoring
             }
 
             var attempted = new List<string>();
+            var completed = new HashSet<string>(StringComparer.Ordinal);
             try
             {
                 foreach (KeyValuePair<string, byte[]> item in pending)
@@ -98,6 +99,7 @@ namespace VRBuilder.Core.Editor.Authoring
 
                     attempted.Add(item.Key);
                     Store(item.Key, item.Value);
+                    completed.Add(item.Key);
                 }
 
                 return committed;
@@ -109,6 +111,11 @@ namespace VRBuilder.Core.Editor.Authoring
                 {
                     try
                     {
+                        if (completed.Contains(path) && !Equal(files.ReadOrNull(path), pending[path]))
+                        {
+                            throw new IOException("Rollback preserved an external edit to " + path + ". Reload the process before continuing.");
+                        }
+
                         Store(path, original[path]);
                     }
                     catch (Exception restoreFailure)

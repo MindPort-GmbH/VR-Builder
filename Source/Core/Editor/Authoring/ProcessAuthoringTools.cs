@@ -42,7 +42,13 @@ namespace VRBuilder.Core.Editor.Authoring
                     if (cause is OperationFailure operation)
                     {
                         error["operationIndex"] = operation.Index;
-                        break;
+                    }
+
+                    if (cause is ProcessAuthoringParameterException parameter)
+                    {
+                        error["elementId"] = parameter.Diagnostic.ElementId.ToString("D");
+                        error["parameter"] = parameter.Diagnostic.Parameter;
+                        error["code"] = parameter.Diagnostic.Code;
                     }
                 }
 
@@ -64,6 +70,7 @@ namespace VRBuilder.Core.Editor.Authoring
                             ["create"] = "Supply directory and name to create an unsaved process and return its handle.",
                             ["open"] = "Supply directory and name to open a saved process and return its handle.",
                             ["read"] = "Supply handle to list the process graph.",
+                            ["validate"] = "Supply handle to check the process and its scene references.",
                             ["apply"] = "Supply handle, optional name, and a nonempty operations array.",
                             ["save"] = "Supply handle to persist a process.",
                             ["close"] = "Supply handle to release it. Save first to retain edits on disk.",
@@ -106,6 +113,19 @@ namespace VRBuilder.Core.Editor.Authoring
                     return Track(ProcessAuthoringDocument.Open(String(args, "directory"), String(args, "name")));
                 case "read":
                     return Read(Document(args));
+                case "validate":
+                    IReadOnlyList<ProcessAuthoringDiagnostic> diagnostics = ProcessAuthoringValidation.Validate(Document(args).Process);
+                    return new JObject
+                    {
+                        ["isValid"] = diagnostics.Count == 0,
+                        ["diagnostics"] = new JArray(diagnostics.Select(diagnostic => new JObject
+                        {
+                            ["elementId"] = diagnostic.ElementId.ToString("D"),
+                            ["parameter"] = diagnostic.Parameter,
+                            ["code"] = diagnostic.Code,
+                            ["message"] = diagnostic.Message,
+                        })),
+                    };
                 case "apply":
                     return Apply(Document(args), args);
                 case "save":
@@ -452,53 +472,22 @@ namespace VRBuilder.Core.Editor.Authoring
             string name = String(operation, "parameter");
             PefParameterMember parameter = Parameter(entity, name);
             JToken token = operation["value"] ?? throw new ArgumentException("Supply value for the parameter. Use null to clear a nullable parameter.");
-            context.Registry.TryGetKey(entity.GetType(), out string key);
-            ProcessAuthoringParameterDescriptor descriptor = ProcessAuthoringCatalogue.Describe(key).Parameters.First(item => item.Name == name);
-            ValidateValue(descriptor, token);
             if (entity is GoToChapterBehavior && name == "Chapter")
             {
                 return ProcessAuthoringOperations.SetParameter(entity, name, reference());
             }
 
-            object value = token.Type == JTokenType.Null ? null :
-                PefMemberValues.FromNode(parameter, FromJson(token, entity.GetType(), context.Registry), name, context);
-            return ProcessAuthoringOperations.SetParameter(entity, name, value);
-        }
-
-        private static void ValidateValue(ProcessAuthoringParameterDescriptor parameter, JToken value)
-        {
-            if (value.Type == JTokenType.Float || value.Type == JTokenType.Integer)
+            try
             {
-                double number = (double)value;
-                if (parameter.Minimum.HasValue && number < parameter.Minimum.Value)
-                {
-                    throw new ArgumentException($"'{parameter.Name}' must be at least {parameter.Minimum.Value:G}.");
-                }
-
-                if (parameter.Maximum.HasValue && number > parameter.Maximum.Value)
-                {
-                    throw new ArgumentException($"'{parameter.Name}' must be at most {parameter.Maximum.Value:G}.");
-                }
+                object value = token.Type == JTokenType.Null ? null :
+                    PefMemberValues.FromNode(parameter, FromJson(token, entity.GetType(), context.Registry), name, context);
+                return ProcessAuthoringOperations.SetParameter(entity, name, value);
             }
-
-            if (parameter.AllowedValues.Count == 0 || value.Type == JTokenType.Null)
+            catch (PefValueException exception)
             {
-                return;
+                throw new ProcessAuthoringParameterException(
+                    new ProcessAuthoringDiagnostic(entity.Id, name, exception.Kind.ToString(), exception.Message));
             }
-
-            JToken choice = value is JObject mapping ? mapping[PefValueConverters.TypeKey] : value;
-            if (choice?.Type == JTokenType.String)
-            {
-                string text = (string)choice;
-                if (parameter.AllowedValues.Contains(text, StringComparer.Ordinal) ||
-                    parameter.ValueType.IsDefined(typeof(FlagsAttribute), false) &&
-                    text.Split(',').All(name => parameter.AllowedValues.Contains(name.Trim(), StringComparer.Ordinal)))
-                {
-                    return;
-                }
-            }
-
-            throw new ArgumentException($"'{parameter.Name}' must use an allowed value: {string.Join(", ", parameter.AllowedValues)}.");
         }
 
         private static ProcessAuthoringOperation SceneOperation(IEntity entity, JObject operation, bool fixIt, PefValueContext context)

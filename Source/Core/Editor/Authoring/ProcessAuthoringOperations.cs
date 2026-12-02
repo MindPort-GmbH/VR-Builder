@@ -1,6 +1,7 @@
 // Copyright (c) 2026 MindPort GmbH
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using VRBuilder.Core.Behaviors;
@@ -9,6 +10,7 @@ using VRBuilder.Core.Conditions;
 using VRBuilder.Core.Entities.Factories;
 using VRBuilder.Core.EntityOwners;
 using VRBuilder.Core.Serialization.Pef;
+using VRBuilder.Core.Serialization;
 
 namespace VRBuilder.Core.Editor.Authoring
 {
@@ -367,7 +369,11 @@ namespace VRBuilder.Core.Editor.Authoring
                 throw new ArgumentException($"'{name}' requires a value of type {valueType.Name}.", nameof(value));
             }
 
-            return Operation($"Set {name}", edit => Change(edit, () => parameter.Get(data), setting => parameter.Set(data, setting), value));
+            return Operation($"Set {name}", edit =>
+            {
+                ProcessAuthoringValidation.RequireValidValue(entity, parameter, value);
+                Change(edit, () => parameter.Get(data), setting => parameter.Set(data, setting), value);
+            });
         }
 
         internal static void InitializeOwnership(IProcess process)
@@ -526,7 +532,9 @@ namespace VRBuilder.Core.Editor.Authoring
         private static void RequireNoIncomingReferences(IEntity scope, HashSet<IEntity> removed)
         {
             HashSet<Guid> identities = removed.Select(item => item.Id).ToHashSet();
-            foreach (IEntity entity in Descendants(RootOf(scope)))
+            IEntity root = RootOf(scope);
+            PefFormRecord form = root is IProcess process ? new ProcessSerializerV5(null, null).FormRecordOf(process) : null;
+            foreach (IEntity entity in Descendants(root))
             {
                 if (removed.Contains(entity))
                 {
@@ -537,11 +545,52 @@ namespace VRBuilder.Core.Editor.Authoring
                     entity is GoToChapterBehavior jump && identities.Contains(jump.Data.ChapterReference.Id) ||
                     entity is IChapter chapter && chapter.Data.FirstStep != null && identities.Contains(chapter.Data.FirstStep.Id) ||
                     entity is FallbackBehavior behavior && ContainsReference(behavior.Parameters, identities) ||
-                    entity is FallbackCondition condition && ContainsReference(condition.Parameters, identities))
+                    entity is FallbackCondition condition && ContainsReference(condition.Parameters, identities) ||
+                    entity is IDataOwner owner && HasLiveReference(owner.Data, identities, new HashSet<object>()) ||
+                    HasPreservedReference(entity, form, identities))
                 {
                     throw new InvalidOperationException($"Element {entity.Id:D} still refers to an element being removed. Clear or replace the reference first.");
                 }
             }
+        }
+
+        private static bool HasLiveReference(object value, HashSet<Guid> identities, HashSet<object> visited)
+        {
+            if (value is EntityReference reference) return identities.Contains(reference.ReferencedId);
+            if (value == null || value is string || value is UnityEngine.Object || value is IEntity || value.GetType().IsValueType || !visited.Add(value))
+            {
+                return false;
+            }
+
+            if (value is IEnumerable collection)
+            {
+                foreach (object item in collection)
+                {
+                    if (HasLiveReference(item, identities, visited)) return true;
+                }
+                return false;
+            }
+
+            return PefParameterCatalogue.Of(value.GetType()).Members.Any(member => HasLiveReference(member.Get(value), identities, visited));
+        }
+
+        private static bool HasPreservedReference(IEntity entity, PefFormRecord form, HashSet<Guid> identities)
+        {
+            if (form == null || !form.TryGetParameters(entity.Id, out PefNode parameters) || !(entity is IDataOwner owner))
+            {
+                return false;
+            }
+
+            PefParameterSet known = PefParameterCatalogue.Of(owner.Data.GetType());
+            for (int index = 0; index < parameters.Count; index++)
+            {
+                if (!known.TryFind(parameters.Keys[index], out _) && ContainsReference(parameters.ValueAt(index), identities))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool ContainsReference(PefNode value, HashSet<Guid> identities)
