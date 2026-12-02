@@ -70,8 +70,14 @@ namespace VRBuilder.Core.Editor.Authoring
             var context = ValueContext();
             var descriptions = new Dictionary<Type, ProcessAuthoringTypeDescriptor>();
             var sceneObjects = new Lazy<ILookup<Guid, ProcessSceneObject>>(SceneObjectsByGuid);
+            var topLevelChapters = new HashSet<Guid>(process.Data.Chapters.Select(chapter => chapter.Id));
             foreach (IEntity entity in entities)
             {
+                if (entity is IChapter chapter)
+                {
+                    AddChapterReadinessDiagnostics(chapter, topLevelChapters, diagnostics);
+                }
+
                 Type type = entity.GetType();
                 if (!descriptions.TryGetValue(type, out ProcessAuthoringTypeDescriptor description))
                 {
@@ -99,7 +105,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 if (entity is GoToChapterBehavior jump && jump.Data.ChapterReference.Id != Guid.Empty &&
-                    !process.Data.Chapters.Any(chapter => chapter.Id == jump.Data.ChapterReference.Id))
+                    !topLevelChapters.Contains(jump.Data.ChapterReference.Id))
                 {
                     diagnostics.Add(new ProcessAuthoringDiagnostic(entity.Id, "Chapter", "InvalidChapterDestination",
                         "Set Chapter to an existing top-level chapter in this process."));
@@ -119,6 +125,79 @@ namespace VRBuilder.Core.Editor.Authoring
             }
 
             return diagnostics.AsReadOnly();
+        }
+
+        private static void AddChapterReadinessDiagnostics(IChapter chapter, HashSet<Guid> topLevelChapters,
+            List<ProcessAuthoringDiagnostic> diagnostics)
+        {
+            if (chapter.Data.FirstStep == null)
+            {
+                return;
+            }
+
+            var steps = chapter.Data.Steps.Where(step => step != null).ToDictionary(step => step.Id);
+            var pending = new Stack<IStep>();
+            var visited = new HashSet<Guid>();
+            pending.Push(chapter.Data.FirstStep);
+            while (pending.Count > 0)
+            {
+                IStep step = pending.Pop();
+                if (!visited.Add(step.Id) || HasChapterJump(step, topLevelChapters))
+                {
+                    continue;
+                }
+
+                var transitions = step.Data.Transitions?.Data?.Transitions;
+                if (transitions == null || !transitions.Any(transition => transition != null))
+                {
+                    diagnostics.Add(new ProcessAuthoringDiagnostic(step.Id, null, "MissingOutgoingTransition",
+                        "Add an outgoing transition or configure a chapter jump so this step can finish."));
+                    continue;
+                }
+
+                foreach (ITransition transition in transitions)
+                {
+                    if (transition != null && steps.TryGetValue(transition.Data.TargetStepReference.Id, out IStep target))
+                    {
+                        pending.Push(target);
+                    }
+                }
+            }
+        }
+
+        private static bool HasChapterJump(IStep step, HashSet<Guid> topLevelChapters)
+        {
+            var behaviors = step.Data.Behaviors?.Data?.Behaviors;
+            if (behaviors == null)
+            {
+                return false;
+            }
+
+            var pending = new Stack<IBehavior>(behaviors);
+            var visited = new HashSet<Guid>();
+            while (pending.Count > 0)
+            {
+                IBehavior behavior = pending.Pop();
+                if (behavior == null || !visited.Add(behavior.Id))
+                {
+                    continue;
+                }
+
+                if (behavior is GoToChapterBehavior jump && topLevelChapters.Contains(jump.Data.ChapterReference.Id))
+                {
+                    return true;
+                }
+
+                if (behavior is BehaviorSequence sequence)
+                {
+                    foreach (IBehavior child in sequence.Data.Behaviors)
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+
+            return false;
         }
 
         internal static void RequireValidValue(IEntity entity, PefParameterMember parameter, object value)
