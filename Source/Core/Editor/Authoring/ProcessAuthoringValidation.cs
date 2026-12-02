@@ -8,6 +8,7 @@ using System.Reflection;
 using UnityEngine;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Cloning;
+using VRBuilder.Core.Conditions;
 using VRBuilder.Core.SceneObjects;
 using VRBuilder.Core.Serialization;
 using VRBuilder.Core.Serialization.Pef;
@@ -83,6 +84,20 @@ namespace VRBuilder.Core.Editor.Authoring
                     ValidateParameters(entity, description, context, sceneObjects, diagnostics);
                 }
 
+                if (entity is ObjectInColliderCondition collider && collider.Data.TargetObjects != null)
+                {
+                    Guid[] guids = collider.Data.TargetObjects.Guids.Distinct().ToArray();
+                    if (guids.Length > 0 && guids.All(guid => sceneObjects.Value[guid].Any()))
+                    {
+                        int count = guids.SelectMany(guid => sceneObjects.Value[guid]).Distinct().Count();
+                        if (collider.Data.ObjectsRequiredInTrigger > count)
+                        {
+                            diagnostics.Add(new ProcessAuthoringDiagnostic(entity.Id, nameof(collider.Data.ObjectsRequiredInTrigger),
+                                "InsufficientColliderTargets", $"The required object count exceeds the {count} distinct bound objects. Bind more objects or reduce the count."));
+                        }
+                    }
+                }
+
                 if (entity is GoToChapterBehavior jump && jump.Data.ChapterReference.Id != Guid.Empty &&
                     !process.Data.Chapters.Any(chapter => chapter.Id == jump.Data.ChapterReference.Id))
                 {
@@ -104,7 +119,7 @@ namespace VRBuilder.Core.Editor.Authoring
             var context = ValueContext();
             ProcessAuthoringParameterDescriptor descriptor = Describe(entity.GetType(), context.Registry)
                 ?.Parameters.FirstOrDefault(item => item.Name == parameter.Name);
-            var error = ValidateValue(entity.Id, parameter, descriptor, value, context);
+            var error = ValidateValue(entity, parameter, descriptor, value, context);
             if (error != null)
             {
                 throw new ProcessAuthoringParameterException(error);
@@ -124,7 +139,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 object value = member.Get(data);
-                ProcessAuthoringDiagnostic invalid = ValidateValue(entity.Id, member, descriptor, value, context);
+                ProcessAuthoringDiagnostic invalid = ValidateValue(entity, member, descriptor, value, context);
                 if (invalid != null)
                 {
                     diagnostics.Add(invalid);
@@ -162,9 +177,10 @@ namespace VRBuilder.Core.Editor.Authoring
             }
         }
 
-        private static ProcessAuthoringDiagnostic ValidateValue(Guid id, PefParameterMember parameter,
+        private static ProcessAuthoringDiagnostic ValidateValue(IEntity entity, PefParameterMember parameter,
             ProcessAuthoringParameterDescriptor descriptor, object value, PefValueContext context)
         {
+            Guid id = entity.Id;
             string name = parameter.Name;
             if (value == null)
             {
@@ -184,6 +200,12 @@ namespace VRBuilder.Core.Editor.Authoring
                 if (node?.Kind == PefNodeKind.Float || node?.Kind == PefNodeKind.Integer)
                 {
                     double number = node.Kind == PefNodeKind.Float ? node.AsFloat : node.AsInteger;
+                    if (entity is ObjectInColliderCondition && name == nameof(ObjectInColliderCondition.EntityData.ObjectsRequiredInTrigger)
+                        && number != Math.Floor(number))
+                    {
+                        return new ProcessAuthoringDiagnostic(id, name, "WholeObjectCount", "Set the required object count to a whole number.");
+                    }
+
                     if (number < descriptor?.Minimum)
                     {
                         return new ProcessAuthoringDiagnostic(id, name, "BelowMinimum",
