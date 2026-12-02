@@ -18,6 +18,7 @@ namespace VRBuilder.Core.Editor.Authoring
         private readonly IPefFileSystem files;
         private readonly AuthoringFileTransaction stagedFiles;
         private readonly PefProcessStore store;
+        private readonly ProcessSerializerV5 serializer;
         private readonly List<string> diagnostics = new List<string>();
         private Dictionary<string, byte[]> knownFiles;
         private string savedName;
@@ -32,7 +33,7 @@ namespace VRBuilder.Core.Editor.Authoring
             Directory = directory.Replace('\\', '/').TrimEnd('/');
             this.files = files;
             stagedFiles = new AuthoringFileTransaction(files);
-            var serializer = new ProcessSerializerV5(null, null) { ResourceLocator = new PefAssetResourceLocator() };
+            serializer = new ProcessSerializerV5(null, null) { ResourceLocator = new PefAssetResourceLocator() };
             store = new PefProcessStore(serializer, stagedFiles, (title, message) => false, diagnostics.Add, diagnostics.Add);
         }
 
@@ -111,6 +112,7 @@ namespace VRBuilder.Core.Editor.Authoring
             }
 
             stagedFiles.Begin(knownFiles.ToDictionary(item => Directory.TrimEnd('/') + "/" + item.Key, item => item.Value, StringComparer.Ordinal));
+            PefFormRecord previousForm = serializer.FormRecordOf(Process)?.Clone();
 
             try
             {
@@ -128,9 +130,15 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 Dictionary<string, byte[]> committed = stagedFiles.Commit();
+                serializer.FormRecordOf(Process)?.PreserveMissingRecords(previousForm);
                 savedName = name;
                 knownFiles = committed.Where(item => item.Key.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
                     .ToDictionary(item => Path.GetFileName(item.Key), item => item.Value, StringComparer.Ordinal);
+            }
+            catch
+            {
+                serializer.RestoreFormRecord(Process, previousForm);
+                throw;
             }
             finally
             {

@@ -35,6 +35,8 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 Component[] original = target.GetComponents<Component>();
+                Undo.RegisterCompleteObjectUndo(original.Where(component => component != null).Cast<UnityEngine.Object>().ToArray(),
+                    "VR Builder automatic setup");
                 try
                 {
                     if (target.GetComponent<ProcessSceneObject>() == null)
@@ -76,9 +78,10 @@ namespace VRBuilder.Core.Editor.Authoring
                 throw new ArgumentException("This parameter accepts a single scene object.", nameof(targets));
             }
 
-            Guid[] previous = null;
+            var history = new Stack<Guid[]>();
             return new ProcessAuthoringOperation("Bind scene reference", () =>
             {
+                history.Push(reference.Guids.ToArray());
                 Type capability = reference.GetReferenceType();
                 var ids = new List<Guid>();
                 foreach (GameObject target in objects)
@@ -93,13 +96,12 @@ namespace VRBuilder.Core.Editor.Authoring
                     ids.Add(sceneObject.Guid);
                 }
 
-                previous = reference.Guids.ToArray();
                 reference.ResetGuids(ids.Distinct());
             }, () =>
             {
-                if (previous != null)
+                if (history.Count > 0)
                 {
-                    reference.ResetGuids(previous);
+                    reference.ResetGuids(history.Pop());
                 }
             });
         }
