@@ -28,7 +28,7 @@ namespace VRBuilder.Core.Editor.Authoring
         /// <summary>Creates an unattached chapter.</summary>
         public static IChapter CreateChapter(string name) => EntityFactory.CreateChapter(RequireName(name));
 
-        /// <summary>Creates an unattached step with its native behavior and transition collections.</summary>
+        /// <summary>Creates an unattached step with one unconditional terminal transition. Configure or remove that transition before adding alternatives.</summary>
         public static IStep CreateStep(string name) => EntityFactory.CreateStep(RequireName(name));
 
         /// <summary>Creates an unattached transition.</summary>

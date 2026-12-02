@@ -105,6 +105,13 @@ namespace VRBuilder.Core.Editor.Authoring
                         "Set Chapter to an existing top-level chapter in this process."));
                 }
 
+                if (entity is LoadSceneBehavior loadScene && !string.IsNullOrWhiteSpace(loadScene.Data.ScenePath) &&
+                    UnityEngine.SceneManagement.SceneUtility.GetBuildIndexByScenePath(loadScene.Data.ScenePath) < 0)
+                {
+                    diagnostics.Add(new ProcessAuthoringDiagnostic(entity.Id, nameof(loadScene.Data.ScenePath), "InvalidScenePath",
+                        "Set ScenePath to the asset path of a scene enabled in the active build settings."));
+                }
+
                 foreach (Func<IEntity, IEnumerable<ProcessAuthoringDiagnostic>> validate in Extensions.Values)
                 {
                     diagnostics.AddRange(validate(entity));
