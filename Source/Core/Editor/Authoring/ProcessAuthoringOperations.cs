@@ -4,9 +4,12 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Cloning;
 using VRBuilder.Core.Conditions;
+using VRBuilder.Core.Editor.ProcessAssets;
+using VRBuilder.Core.Editor.UI.GraphView.Windows;
 using VRBuilder.Core.Entities.Factories;
 using VRBuilder.Core.EntityOwners;
 using VRBuilder.Core.Serialization.Pef;
@@ -143,6 +146,74 @@ namespace VRBuilder.Core.Editor.Authoring
         {
             Require(chapter, nameof(chapter));
             return Move(() => chapter.Data.Steps, step, index, "Move step");
+        }
+
+        /// <summary>
+        /// Positions steps relative to each chapter's origin before the operation. Positive Y points up.
+        /// </summary>
+        public static ProcessAuthoringOperation MoveStepPositions(IProcess process,
+            IReadOnlyDictionary<Guid, Vector2Int> destinations)
+        {
+            Require(process, nameof(process));
+            Require(destinations, nameof(destinations));
+            var requested = destinations.ToDictionary(pair => pair.Key, pair => pair.Value);
+            if (requested.Count == 0)
+            {
+                throw new ArgumentException("Supply at least one step position.", nameof(destinations));
+            }
+
+            return Operation("Move step positions", edit =>
+            {
+                var positions = new Dictionary<Guid, (IStep Step, Vector2 Position)>();
+                foreach (IChapter chapter in ProcessAuthoringModel.Elements(process).OfType<IChapter>())
+                {
+                    IStep originStep = PefProcessStore.LayoutOriginStep(chapter);
+                    if (originStep == null)
+                    {
+                        continue;
+                    }
+
+                    Vector2 origin = originStep.StepMetadata?.Position ?? Vector2.zero;
+                    foreach (IStep step in chapter.Data.Steps.Where(step => step != null))
+                    {
+                        if (!requested.TryGetValue(step.Id, out Vector2Int cell))
+                        {
+                            continue;
+                        }
+
+                        if (Math.Abs((long)cell.x) > PefLayoutCells.MaxCellOffset ||
+                            Math.Abs((long)cell.y) > PefLayoutCells.MaxCellOffset)
+                        {
+                            throw new ArgumentOutOfRangeException(nameof(destinations), $"Step {step.Id:D} is outside the PEF grid.");
+                        }
+
+                        const float spacing = (float)PefProcessStore.CellSpacing;
+                        positions.Add(step.Id, (step, origin + new Vector2(cell.x * spacing, -cell.y * spacing)));
+                    }
+                }
+
+                Guid[] missing = requested.Keys.Where(id => !positions.ContainsKey(id)).ToArray();
+                if (missing.Length != 0)
+                {
+                    throw new ArgumentException($"Step {missing[0]:D} does not belong to the process.", nameof(destinations));
+                }
+
+                Guid[] stepIds = positions.Keys.ToArray();
+                void Refresh() => ProcessGraphViewWindow.RefreshStepPositions(process, stepIds);
+                edit.Record(() => { }, Refresh);
+                foreach (var target in positions.Values)
+                {
+                    IStep step = target.Step;
+                    if (step.StepMetadata == null)
+                    {
+                        Change(edit, () => step.StepMetadata, value => step.StepMetadata = value, new StepMetadata());
+                    }
+
+                    StepMetadata metadata = step.StepMetadata;
+                    Change(edit, () => metadata.Position, value => metadata.Position = value, target.Position);
+                }
+                edit.Record(Refresh, () => { });
+            });
         }
 
         /// <summary>Sets a chapter's entry point, or clears it when the step is null.</summary>

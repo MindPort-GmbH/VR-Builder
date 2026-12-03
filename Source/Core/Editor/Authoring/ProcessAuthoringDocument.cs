@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEngine;
 using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Entities.Factories;
 using VRBuilder.Core.Serialization;
@@ -22,6 +23,7 @@ namespace VRBuilder.Core.Editor.Authoring
         private readonly AuthoringFileTransaction stagedFiles;
         private readonly PefProcessStore store;
         private readonly ProcessSerializerV5 serializer;
+        private readonly Guid checkoutId = Guid.NewGuid();
         private readonly List<string> diagnostics = new List<string>();
         private Dictionary<string, byte[]> knownFiles;
         private string savedName;
@@ -48,6 +50,11 @@ namespace VRBuilder.Core.Editor.Authoring
 
         /// <summary>Diagnostics from the most recent load or save.</summary>
         public IReadOnlyList<string> Diagnostics => diagnostics.AsReadOnly();
+
+        /// <summary>An opaque revision of this checkout's live graph layout.</summary>
+        public string LayoutRevision => checkoutId.ToString("N") + "." + ProcessAuthoringModel.LayoutRevision(Process);
+
+        internal Vector2Int? SavedCell(Guid stepId) => store.SavedCell(Process, stepId);
 
         /// <summary>Creates a process in memory. Call Save explicitly to persist it.</summary>
         public static ProcessAuthoringDocument Create(string directory, string name, IPefFileSystem files = null)
@@ -121,12 +128,12 @@ namespace VRBuilder.Core.Editor.Authoring
                     StageRename(name);
                 }
 
-                if (!store.Save(Directory, Process))
+                Dictionary<string, byte[]> committed = null;
+                if (!store.Save(Directory, Process, () => committed = stagedFiles.Commit()))
                 {
                     throw new InvalidOperationException("The process was not saved. " + string.Join(" ", diagnostics));
                 }
 
-                Dictionary<string, byte[]> committed = stagedFiles.Commit();
                 serializer.FormRecordOf(Process)?.PreserveMissingRecords(previousForm);
                 savedName = name;
                 knownFiles = committed.Where(item => item.Key.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase))
