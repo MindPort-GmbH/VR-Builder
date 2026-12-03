@@ -12,6 +12,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
         {
             title = "Start";
             IsEntryPoint = true;
+            style.minWidth = MinimumStepWidth;
 
             capabilities = Capabilities.Selectable;
             capabilities |= Capabilities.Movable;
