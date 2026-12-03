@@ -15,17 +15,10 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
             style.minWidth = MinimumStepWidth;
 
             capabilities = Capabilities.Selectable;
-            capabilities |= Capabilities.Movable;
-
-#if UNITY_2020_1_OR_NEWER
-            capabilities |= Capabilities.Snappable;
-#endif
 
             titleButtonContainer.Clear();
 
             AddTransitionPort(false);
-
-            SetPosition(new Rect(GlobalEditorHandler.GetCurrentChapter().ChapterMetadata.EntryNodePosition, defaultNodeSize));
         }
 
         /// <inheritdoc/>
@@ -35,7 +28,11 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
         public override IStep EntryPoint => null;
 
         /// <inheritdoc/>
-        public override Vector2 Position { get => GlobalEditorHandler.GetCurrentChapter().ChapterMetadata.EntryNodePosition; set => GlobalEditorHandler.GetCurrentChapter().ChapterMetadata.EntryNodePosition = value; }
+        public override Vector2 Position
+        {
+            get => GetPosition().position;
+            set => SetPosition(new Rect(value, defaultNodeSize));
+        }
 
         /// <inheritdoc/>
         public override string Name { get => title; set => title = value; }

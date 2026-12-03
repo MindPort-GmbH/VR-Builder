@@ -2,11 +2,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using UnityEngine;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Conditions;
 using VRBuilder.Core.Editor.ProcessAssets;
+using VRBuilder.Core.Editor.UI.GraphView.Windows;
 using VRBuilder.Core.SceneObjects;
 using VRBuilder.Core.Serialization;
 using VRBuilder.Core.Serialization.Pef;
@@ -16,6 +19,93 @@ namespace VRBuilder.Core.Editor.Authoring
     /// <summary>Reads native authoring entities and converts dynamic parameter data without exposing serializer internals.</summary>
     public static class ProcessAuthoringModel
     {
+        /// <summary>The spacing of the shared layout grid in graph units.</summary>
+        public static double CellSpacing => PefProcessStore.CellSpacing;
+
+        /// <summary>Returns an opaque revision of the live positions, chapter membership and chapter origins.</summary>
+        public static string LayoutRevision(IProcess process)
+        {
+            using (var buffer = new MemoryStream())
+            using (var writer = new BinaryWriter(buffer))
+            using (SHA256 hash = SHA256.Create())
+            {
+                writer.Write(process.Id.ToByteArray());
+                foreach (IChapter chapter in Elements(process).OfType<IChapter>())
+                {
+                    writer.Write(chapter.Id.ToByteArray());
+                    writer.Write((PefProcessStore.LayoutOriginStep(chapter)?.Id ?? Guid.Empty).ToByteArray());
+                    IStep[] steps = chapter.Data.Steps.Where(step => step != null).ToArray();
+                    writer.Write(steps.Length);
+                    foreach (IStep step in steps)
+                    {
+                        Vector2 position = step.StepMetadata?.Position ?? Vector2.zero;
+                        writer.Write(step.Id.ToByteArray());
+                        writer.Write(position.x);
+                        writer.Write(position.y);
+                        writer.Write(step.Data.Name ?? string.Empty);
+                        var transitions = step.Data.Transitions.Data.Transitions;
+                        writer.Write(transitions.Count);
+                        foreach (ITransition transition in transitions)
+                        {
+                            writer.Write(transition.Data.TargetStepReference.Id.ToByteArray());
+                        }
+                    }
+                }
+
+                writer.Flush();
+                buffer.Position = 0;
+                return Convert.ToBase64String(hash.ComputeHash(buffer));
+            }
+        }
+
+        /// <summary>Reads step positions and dimensions for the document's current authoring model.</summary>
+        public static IReadOnlyDictionary<Guid, AuthoringStepLayout> ReadStepLayout(ProcessAuthoringDocument document)
+        {
+            if (document == null)
+            {
+                throw new ArgumentNullException(nameof(document));
+            }
+
+            var result = new Dictionary<Guid, AuthoringStepLayout>();
+            foreach (IChapter chapter in Elements(document.Process).OfType<IChapter>())
+            {
+                IStep originStep = PefProcessStore.LayoutOriginStep(chapter);
+                if (originStep == null)
+                {
+                    continue;
+                }
+
+                Vector2 origin = originStep.StepMetadata?.Position ?? Vector2.zero;
+                foreach (IStep step in chapter.Data.Steps.Where(candidate => candidate != null))
+                {
+                    Vector2 position = step.StepMetadata?.Position ?? Vector2.zero;
+                    Vector2Int cell = new Vector2Int(RelativeCell((double)position.x - origin.x),
+                        RelativeCell((double)origin.y - position.y));
+                    bool measured = ProcessGraphViewWindow.TryReadStepSize(document.Process, step, out Vector2 size);
+                    if (!measured)
+                    {
+                        size = EstimateStepSize(step);
+                    }
+
+                    result.Add(step.Id, new AuthoringStepLayout(chapter.Id, position, cell, document.SavedCell(step.Id),
+                        size, measured));
+                }
+            }
+
+            return result;
+        }
+
+        private static int RelativeCell(double offset) =>
+            checked((int)Math.Round(offset / CellSpacing, MidpointRounding.AwayFromZero));
+
+        private static Vector2 EstimateStepSize(IStep step)
+        {
+            int outputs = step.Data.Transitions?.Data.Transitions.Count ?? 0;
+            bool nested = step.Data.Behaviors?.Data.Behaviors.Any(behavior =>
+                behavior is ExecuteChapterBehavior || behavior is ExecuteChaptersBehavior) == true;
+            return new Vector2(195, 70 + 25 * (Math.Max(0, outputs - 1) + (nested ? 1 : 0)));
+        }
+
         /// <summary>Enumerates the persisted process elements, including nested chapters and behaviors.</summary>
         public static IEnumerable<IEntity> Elements(IProcess process) => PefProcessMapper.Shared.Walk(process);
 
@@ -211,6 +301,28 @@ namespace VRBuilder.Core.Editor.Authoring
                 default: return null;
             }
         }
+    }
+
+    /// <summary>A detached snapshot of a step's position and dimensions in the process editor.</summary>
+    public sealed class AuthoringStepLayout
+    {
+        internal AuthoringStepLayout(Guid chapterId, Vector2 position, Vector2Int cell, Vector2Int? savedCell,
+            Vector2 size, bool sizeMeasured)
+        {
+            ChapterId = chapterId;
+            Position = position;
+            Cell = cell;
+            SavedCell = savedCell;
+            Size = size;
+            SizeMeasured = sizeMeasured;
+        }
+
+        public Guid ChapterId { get; }
+        public Vector2 Position { get; }
+        public Vector2Int Cell { get; }
+        public Vector2Int? SavedCell { get; }
+        public Vector2 Size { get; }
+        public bool SizeMeasured { get; }
     }
 
     /// <summary>A detached snapshot of an element's type key and parameter data.</summary>

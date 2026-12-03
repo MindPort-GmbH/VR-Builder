@@ -254,6 +254,32 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             }
         }
 
+        internal static bool TryReadStepSize(IProcess process, IStep step, out Vector2 size)
+        {
+            foreach (ProcessGraphViewWindow window in Resources.FindObjectsOfTypeAll<ProcessGraphViewWindow>())
+            {
+                if (window.currentProcess == process && window.graphView != null &&
+                    window.graphView.TryReadStepSize(step, out size))
+                {
+                    return true;
+                }
+            }
+
+            size = Vector2.zero;
+            return false;
+        }
+
+        internal static void RefreshStepPositions(IProcess process, IReadOnlyCollection<Guid> stepIds)
+        {
+            foreach (ProcessGraphViewWindow window in Resources.FindObjectsOfTypeAll<ProcessGraphViewWindow>())
+            {
+                if (window.currentProcess == process && window.currentChapter != null)
+                {
+                    window.graphView?.RefreshStepPositions(stepIds);
+                }
+            }
+        }
+
         /// <summary>Opens the current process editor and navigates to a live step without reloading its process.</summary>
         internal static void NavigateToStep(IProcess process, IStep step)
         {

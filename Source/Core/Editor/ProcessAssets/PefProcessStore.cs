@@ -43,7 +43,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private const string RootSuffix = ".mech.yaml";
         private const string LayoutSuffix = ".layout.yaml";
         private const string UserSuffix = ".user.yaml";
-        private const double CellSpacing = 300.0;
+        internal const double CellSpacing = 10.0;
 
         private readonly IProcessSerializer serializer;
         private readonly IPefFileSystem files;
@@ -186,6 +186,8 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
             ProcessState state = GetOrCreate(process);
             state.Cells = cells;
+            state.PersistedCells = layout.Cells;
+            state.Positions = CapturePositions(process);
             state.UserState = user.State;
 
             return new PefLoadOutcome(process, true, BackupFailed(directory));
@@ -219,7 +221,9 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// Writes the layout and user files, the parts and finally the root. A failed layout write or a non-finite step position
         /// refuses the whole save before the root is touched. Empty parts are deleted after the root has been written.
         /// </summary>
-        public bool Save(string directory, IProcess process)
+        public bool Save(string directory, IProcess process) => Save(directory, process, null);
+
+        internal bool Save(string directory, IProcess process, Action commitStagedFiles)
         {
             if (directory == null) throw new ArgumentNullException(nameof(directory));
             if (process == null) throw new ArgumentNullException(nameof(process));
@@ -278,15 +282,14 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
 
             ProcessState state = GetOrCreate(process);
-            Dictionary<Guid, PefLayoutCell> cells = new Dictionary<Guid, PefLayoutCell>(state.Cells);
-            if (cells.Count == 0)
-            {
-                cells = CellsFromProcess(process, written.Form, cells);
-            }
-
+            Dictionary<Guid, (Guid Origin, Vector2 Position)> positions = CapturePositions(process);
+            bool positionsEdited = positions.Any(pair => state.Positions.TryGetValue(pair.Key, out var previous) &&
+                !previous.Equals(pair.Value));
+            Dictionary<Guid, PefLayoutCell> cells;
             byte[] layoutBytes;
             try
             {
+                cells = CellsFromProcess(process, written.Form, state, positions);
                 layoutBytes = PefLayoutFile.Write(written.Document, written.Form, cells);
             }
             catch (Exception exception)
@@ -295,10 +298,14 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return false;
             }
 
-            byte[] userBytes;
+            // Existing user coordinates are independent of changes to the shared layout.
+            byte[] userBytes = null;
             try
             {
-                userBytes = PefUserFile.Write(state.UserState);
+                if (!positionsEdited)
+                {
+                    userBytes = PefUserFile.Write(state.UserState);
+                }
             }
             catch (Exception exception)
             {
@@ -310,8 +317,11 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             var writes = new List<KeyValuePair<string, byte[]>>
             {
                 new KeyValuePair<string, byte[]>(name + LayoutSuffix, layoutBytes),
-                new KeyValuePair<string, byte[]>(name + UserSuffix, userBytes),
             };
+            if (userBytes != null)
+            {
+                writes.Add(new KeyValuePair<string, byte[]>(name + UserSuffix, userBytes));
+            }
 
             var writtenNames = new HashSet<string>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, byte[]> pair in written.Written.Files)
@@ -349,6 +359,10 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
             }
 
+            commitStagedFiles?.Invoke();
+            state.Cells = cells;
+            state.PersistedCells = cells;
+            state.Positions = positions;
             return true;
         }
 
@@ -445,7 +459,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             Dictionary<Guid, PefLayoutChapter> chapters = PefLayoutScope.Of(read.Document)
                 .ToDictionary(chapter => chapter.Chapter, chapter => chapter);
 
-            foreach (IChapter runtimeChapter in process.Data.Chapters.Where(chapter => chapter != null))
+            foreach (IChapter runtimeChapter in PefProcessMapper.Shared.Walk(process).OfType<IChapter>())
             {
                 List<IStep> steps = runtimeChapter?.Data?.Steps?.Where(step => step != null).ToList() ?? new List<IStep>();
                 if (steps.Count == 0)
@@ -609,15 +623,15 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             return PefLayoutKeys.KeyOf(form, guid, out _);
         }
 
-        private static Guid StartStepOf(IChapter chapter, List<IStep> steps)
-        {
-            IStep firstStep = chapter.Data?.FirstStep;
-            if (firstStep != null && steps.Any(step => step.Id == firstStep.Id))
-            {
-                return firstStep.Id;
-            }
+        private static Guid StartStepOf(IChapter chapter, List<IStep> steps) => LayoutOriginStep(chapter, steps).Id;
 
-            return steps[0].Id;
+        internal static IStep LayoutOriginStep(IChapter chapter) => LayoutOriginStep(chapter, chapter.Data.Steps);
+
+        private static IStep LayoutOriginStep(IChapter chapter, IEnumerable<IStep> steps)
+        {
+            IStep first = chapter.Data.FirstStep;
+            return (first == null ? null : steps.FirstOrDefault(step => step?.Id == first.Id))
+                ?? steps.FirstOrDefault(step => step != null);
         }
 
         private static string LayoutNameOf(IProcess process, PefFormRecord form)
@@ -627,7 +641,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
         private static bool PositionsAreFinite(IProcess process)
         {
-            foreach (IChapter chapter in process.Data.Chapters.Where(chapter => chapter != null))
+            foreach (IChapter chapter in PefProcessMapper.Shared.Walk(process).OfType<IChapter>())
             {
                 foreach (IStep step in chapter?.Data?.Steps?.Where(step => step != null) ?? Enumerable.Empty<IStep>())
                 {
@@ -642,29 +656,63 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             return true;
         }
 
-        private Dictionary<Guid, PefLayoutCell> CellsFromProcess(IProcess process, PefFormRecord form, Dictionary<Guid, PefLayoutCell> cells)
+        private static Dictionary<Guid, (Guid Origin, Vector2 Position)> CapturePositions(IProcess process)
         {
-            foreach (IChapter chapter in process.Data.Chapters.Where(item => item != null))
+            var positions = new Dictionary<Guid, (Guid, Vector2)>();
+            foreach (IChapter chapter in PefProcessMapper.Shared.Walk(process).OfType<IChapter>())
             {
-                List<IStep> steps = chapter?.Data?.Steps?.Where(step => step != null).ToList() ?? new List<IStep>();
-                if (steps.Count == 0)
+                IStep origin = LayoutOriginStep(chapter);
+                if (origin != null)
+                {
+                    foreach (IStep step in chapter.Data.Steps.Where(step => step != null))
+                    {
+                        positions.Add(step.Id, (origin.Id, PositionOf(step)));
+                    }
+                }
+            }
+
+            return positions;
+        }
+
+        private static Dictionary<Guid, PefLayoutCell> CellsFromProcess(IProcess process, PefFormRecord form,
+            ProcessState state, IReadOnlyDictionary<Guid, (Guid Origin, Vector2 Position)> positions)
+        {
+            var cells = new Dictionary<Guid, PefLayoutCell>();
+            foreach (IChapter chapter in PefProcessMapper.Shared.Walk(process).OfType<IChapter>())
+            {
+                IStep origin = LayoutOriginStep(chapter);
+                if (origin == null)
                 {
                     continue;
                 }
 
-                Guid start = StartStepOf(chapter, steps);
-                var positions = steps.Select(step => new PefLayoutPosition(
-                    step.Id, KeyOf(form, step.Id), PositionOf(step).x, PositionOf(step).y)).ToList();
-                try
+                bool originUnchanged = state.Positions.TryGetValue(origin.Id, out var previousOrigin) &&
+                    previousOrigin.Equals(positions[origin.Id]);
+                var fixedCells = new Dictionary<Guid, PefLayoutCell>();
+                var pending = new List<PefLayoutPosition>();
+                foreach (IStep step in chapter.Data.Steps.Where(step => step != null))
                 {
-                    foreach (KeyValuePair<Guid, PefLayoutCell> pair in PefLayoutCells.FromPositions(positions, start, CellSpacing))
+                    var current = positions[step.Id];
+                    if (step.Id != origin.Id && originUnchanged &&
+                        state.Positions.TryGetValue(step.Id, out var previous) && previous.Equals(current) &&
+                        state.Cells.TryGetValue(step.Id, out PefLayoutCell fixedCell))
                     {
-                        cells[pair.Key] = pair.Value;
+                        fixedCells.Add(step.Id, fixedCell);
+                    }
+                    else
+                    {
+                        pending.Add(new PefLayoutPosition(step.Id, KeyOf(form, step.Id), current.Position.x, current.Position.y));
                     }
                 }
-                catch (Exception exception)
+
+                foreach (var pair in fixedCells)
                 {
-                    warn(LayoutNameOf(process, form) + " could not be laid out: " + exception.Message);
+                    cells.Add(pair.Key, pair.Value);
+                }
+
+                foreach (var pair in PefLayoutCells.FromPositions(pending, origin.Id, CellSpacing, fixedCells))
+                {
+                    cells.Add(pair.Key, pair.Value);
                 }
             }
 
@@ -875,6 +923,24 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             return state;
         }
 
+        internal Vector2Int? SavedCell(IProcess process, Guid stepId)
+        {
+            if (states.TryGetValue(process, out ProcessState state))
+            {
+                if (state.PersistedCells.TryGetValue(stepId, out PefLayoutCell cell))
+                {
+                    return new Vector2Int(cell.X, cell.Y);
+                }
+
+                if (state.Positions.TryGetValue(stepId, out var saved) && saved.Origin == stepId)
+                {
+                    return Vector2Int.zero;
+                }
+            }
+
+            return null;
+        }
+
         private static string ProcessNameOf(IProcess process, string directory)
         {
             string name = process.Data == null ? null : process.Data.Name;
@@ -907,6 +973,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private sealed class ProcessState
         {
             public Dictionary<Guid, PefLayoutCell> Cells { get; set; } = new Dictionary<Guid, PefLayoutCell>();
+
+            public IReadOnlyDictionary<Guid, PefLayoutCell> PersistedCells { get; set; } =
+                new Dictionary<Guid, PefLayoutCell>();
+
+            public Dictionary<Guid, (Guid Origin, Vector2 Position)> Positions { get; set; } =
+                new Dictionary<Guid, (Guid, Vector2)>();
 
             public PefUserState UserState { get; set; } = new PefUserState();
         }

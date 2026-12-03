@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Editor.Configuration;
+using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.UI.GraphView.Instantiators;
 using VRBuilder.Core.Editor.UI.GraphView.Nodes;
 using VRBuilder.Core.Editor.UndoRedo;
@@ -25,9 +26,11 @@ namespace VRBuilder.Core.Editor.UI.GraphView
     /// </summary>
     public class ProcessGraphView : UnityEditor.Experimental.GraphView.GraphView
     {
+        private const float EntryNodeOffset = 20 * (float)PefProcessStore.CellSpacing;
         private Vector2 defaultViewTransform = new Vector2(400, 100);
         private IChapter currentChapter;
-        private ProcessGraphNode entryNode;
+        private EntryPointNode entryNode;
+        private ProcessGraphNode entryTargetNode;
         private List<IStepNodeInstantiator> instantiators = new List<IStepNodeInstantiator>();
 
         /// <summary>
@@ -344,14 +347,15 @@ namespace VRBuilder.Core.Editor.UI.GraphView
                 else
                 {
                     viewTransform.scale = Vector3.one;
+                    Vector2 entryPosition = GetEntryNodePosition(chapter.Data.FirstStep?.StepMetadata.Position);
 
                     if (contentRect.height > 0)
                     {
-                        viewTransform.position = new Vector2(defaultViewTransform.x, (int)(contentRect.height / 2)) - chapter.ChapterMetadata.EntryNodePosition;
+                        viewTransform.position = new Vector2(defaultViewTransform.x, (int)(contentRect.height / 2)) - entryPosition;
                     }
                     else
                     {
-                        viewTransform.position = defaultViewTransform - chapter.ChapterMetadata.EntryNodePosition;
+                        viewTransform.position = defaultViewTransform - entryPosition;
                     }
                 }
             }
@@ -365,10 +369,39 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             AddElement(entryNode);
 
             GenerateNodes(currentChapter);
+            UpdateEntryNodePosition();
 
             foreach (ProcessGraphNode node in nodes.ToList().Where(n => n is ProcessGraphNode).Select(n => n as ProcessGraphNode))
             {
                 RefreshNode(node);
+            }
+        }
+
+        private static Vector2 GetEntryNodePosition(Vector2? firstStepPosition)
+        {
+            return firstStepPosition.HasValue
+                ? firstStepPosition.Value - new Vector2(EntryNodeOffset, 0)
+                : Vector2.zero;
+        }
+
+        private void UpdateEntryNodePosition()
+        {
+            ProcessGraphNode firstNode = FindStepNode(PefProcessStore.LayoutOriginStep(currentChapter));
+            if (firstNode != entryTargetNode)
+            {
+                entryTargetNode?.UnregisterCallback<GeometryChangedEvent>(OnEntryTargetGeometryChanged);
+                entryTargetNode = firstNode;
+                entryTargetNode?.RegisterCallback<GeometryChangedEvent>(OnEntryTargetGeometryChanged);
+            }
+
+            entryNode.Position = GetEntryNodePosition(entryTargetNode?.Position);
+        }
+
+        private void OnEntryTargetGeometryChanged(GeometryChangedEvent change)
+        {
+            if (change.oldRect.position != change.newRect.position)
+            {
+                entryNode.Position = GetEntryNodePosition(change.newRect.position);
             }
         }
 
@@ -523,6 +556,8 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
                             UpdateLeadingNodes(node);
                         }
+
+                        UpdateEntryNodePosition();
                     },
                     () =>
                     {
@@ -573,55 +608,33 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
             if (change.movedElements != null)
             {
-                IEnumerable<ProcessGraphNode> movedNodes = change.movedElements.Where(e => e is ProcessGraphNode).Select(e => e as ProcessGraphNode);
-                Dictionary<ProcessGraphNode, Vector2> storedPositions = new Dictionary<ProcessGraphNode, Vector2>();
-                IChapter storedChapter = currentChapter;
-
-                foreach (ProcessGraphNode node in movedNodes)
+                Dictionary<ProcessGraphNode, Vector2> oldPositions = new Dictionary<ProcessGraphNode, Vector2>();
+                Dictionary<ProcessGraphNode, Vector2> newPositions = new Dictionary<ProcessGraphNode, Vector2>();
+                foreach (ProcessGraphNode node in change.movedElements.OfType<ProcessGraphNode>().Where(node => node.EntryPoint != null))
                 {
-                    storedPositions.Add(node, node.Position);
+                    Vector2 position = node.GetPosition().position;
+                    if (Vector2.Distance(node.Position, position) > 0.001f)
+                    {
+                        oldPositions.Add(node, node.Position);
+                        newPositions.Add(node, position);
+                    }
                 }
 
-                RevertableChangesHandler.Do(new ProcessCommand(
-                    () =>
-                    {
-                        foreach (ProcessGraphNode node in movedNodes)
+                if (oldPositions.Count > 0)
+                {
+                    IChapter storedChapter = currentChapter;
+                    RevertableChangesHandler.Do(new ProcessCommand(
+                        () => ApplyMovedPositions(newPositions),
+                        () =>
                         {
-                            if (node.IsEntryPoint)
+                            ApplyMovedPositions(oldPositions);
+                            if (storedChapter != currentChapter)
                             {
-                                currentChapter.ChapterMetadata.EntryNodePosition = (node).GetPosition().position;
-                            }
-                            else
-                            {
-                                if (Vector2.Distance(node.Position, node.GetPosition().position) > 0.001f)
-                                {
-                                    node.Position = node.GetPosition().position;
-                                }
+                                SetChapter(storedChapter);
                             }
                         }
-                    },
-                    () =>
-                    {
-                        foreach (ProcessGraphNode node in storedPositions.Keys)
-                        {
-                            node.SetPosition(new Rect(storedPositions[node], node.contentRect.size));
-
-                            if (node.IsEntryPoint)
-                            {
-                                storedChapter.ChapterMetadata.EntryNodePosition = storedPositions[node];
-                            }
-                            else
-                            {
-                                node.Position = storedPositions[node];
-                            }
-                        }
-
-                        if (storedChapter != currentChapter)
-                        {
-                            SetChapter(storedChapter);
-                        }
-                    }
-                    ));
+                        ));
+                }
             }
 
             if (change.edgesToCreate != null)
@@ -633,6 +646,44 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             }
 
             return change;
+        }
+
+        private void ApplyMovedPositions(Dictionary<ProcessGraphNode, Vector2> positions)
+        {
+            foreach (KeyValuePair<ProcessGraphNode, Vector2> pair in positions)
+            {
+                pair.Key.Position = pair.Value;
+                ProcessGraphNode visibleNode = FindStepNode(pair.Key.EntryPoint);
+                if (visibleNode != null)
+                {
+                    visibleNode.SetPosition(new Rect(pair.Value, visibleNode.contentRect.size));
+                }
+            }
+
+            UpdateEntryNodePosition();
+        }
+
+        internal bool TryReadStepSize(IStep step, out Vector2 size)
+        {
+            ProcessGraphNode node = FindStepNode(step);
+            size = node == null ? Vector2.zero : node.layout.size;
+            return node?.panel != null && size.x > 0 && size.y > 0 &&
+                !float.IsInfinity(size.x) && !float.IsInfinity(size.y);
+        }
+
+        internal void RefreshStepPositions(IReadOnlyCollection<Guid> stepIds)
+        {
+            foreach (ProcessGraphNode node in nodes.OfType<ProcessGraphNode>())
+            {
+                if (node.EntryPoint != null && stepIds.Contains(node.EntryPoint.Id))
+                {
+                    Rect rect = node.GetPosition();
+                    rect.position = node.Position;
+                    node.SetPosition(rect);
+                }
+            }
+
+            UpdateEntryNodePosition();
         }
 
         private void CreateEdgeWithUndo(Edge edge)
@@ -662,6 +713,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
                     {
                         currentChapter.Data.FirstStep = targetNode.EntryPoint;
                         ((ProcessGraphNode)edge.output.node).UpdateOutputPortName(edge.output, targetNode);
+                        UpdateEntryNodePosition();
                     }
                     else
                     {
@@ -675,6 +727,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
                     {
                         storedChapter.Data.FirstStep = null;
                         ((ProcessGraphNode)edge.output.node).UpdateOutputPortName(edge.output, null);
+                        UpdateEntryNodePosition();
                     }
                     else
                     {
