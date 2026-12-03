@@ -124,11 +124,13 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
 
             if (EditorUtility.DisplayDialog(dialogTitle, dialogMessage, reloadButton, saveButton))
             {
-                GlobalEditorHandler.SetCurrentProcess(EditorPrefs.GetString(GlobalEditorHandler.LastEditedProcessNameKey));
+                string processName = ProcessAssetManager.InvalidateEditingCheckout(currentProcess)
+                    ?? EditorPrefs.GetString(GlobalEditorHandler.LastEditedProcessNameKey);
+                GlobalEditorHandler.SetCurrentProcess(processName);
             }
             else if (currentProcess != null)
             {
-                ProcessAssetManager.Save(currentProcess);
+                ProcessAssetManager.SaveOverExternalChange(currentProcess);
             }
         }
 

@@ -48,6 +48,7 @@ namespace VRBuilder.Core.Editor.Authoring
                         foreach (ITransition transition in transitions)
                         {
                             writer.Write(transition.Data.TargetStepReference.Id.ToByteArray());
+                            writer.Write(transition.Data.Name ?? string.Empty);
                         }
                     }
                 }
@@ -100,10 +101,28 @@ namespace VRBuilder.Core.Editor.Authoring
 
         private static Vector2 EstimateStepSize(IStep step)
         {
-            int outputs = step.Data.Transitions?.Data.Transitions.Count ?? 0;
+            var outputs = step.Data.Transitions?.Data.Transitions;
             bool nested = step.Data.Behaviors?.Data.Behaviors.Any(behavior =>
                 behavior is ExecuteChapterBehavior || behavior is ExecuteChaptersBehavior) == true;
-            return new Vector2(195, 70 + 25 * (Math.Max(0, outputs - 1) + (nested ? 1 : 0)));
+            string stepType = step.StepMetadata?.StepType;
+            float width = stepType == "endChapter" ? 135 : stepType == "randomBranch" ? 235 : 195;
+            float height = stepType == "endChapter" ? 120 : nested ? 95 : 70;
+            if (outputs != null)
+            {
+                height += Math.Max(0, outputs.Count - 1) * 25;
+                foreach (ITransition transition in outputs)
+                {
+                    string label = string.IsNullOrEmpty(transition.Data.Name)
+                        ? transition.Data.TargetStepReference.Entity?.Data.Name : transition.Data.Name;
+                    if (label != null)
+                    {
+                        width = Math.Max(width, 70 + Math.Min(label.Length, 27) * 6);
+                    }
+                }
+            }
+
+            width = Math.Max(width, 36 + (step.Data.Name?.Length ?? 0) * 6);
+            return new Vector2(width, height);
         }
 
         /// <summary>Enumerates the persisted process elements, including nested chapters and behaviors.</summary>

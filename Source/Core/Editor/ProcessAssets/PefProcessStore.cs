@@ -44,6 +44,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private const string LayoutSuffix = ".layout.yaml";
         private const string UserSuffix = ".user.yaml";
         internal const double CellSpacing = 10.0;
+        private const int DefaultPlacementStride = 30;
 
         private readonly IProcessSerializer serializer;
         private readonly IPefFileSystem files;
@@ -223,7 +224,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public bool Save(string directory, IProcess process) => Save(directory, process, null);
 
-        internal bool Save(string directory, IProcess process, Action commitStagedFiles)
+        internal bool Save(string directory, IProcess process, Action commitStagedFiles, bool saveLayout = true)
         {
             if (directory == null) throw new ArgumentNullException(nameof(directory));
             if (process == null) throw new ArgumentNullException(nameof(process));
@@ -245,7 +246,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return false;
             }
 
-            if (!PositionsAreFinite(process))
+            if (saveLayout && !PositionsAreFinite(process))
             {
                 error("The process was not saved because a step has a position that is not a finite number.");
                 return false;
@@ -282,45 +283,41 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
 
             ProcessState state = GetOrCreate(process);
-            Dictionary<Guid, (Guid Origin, Vector2 Position)> positions = CapturePositions(process);
-            bool positionsEdited = positions.Any(pair => state.Positions.TryGetValue(pair.Key, out var previous) &&
-                !previous.Equals(pair.Value));
-            Dictionary<Guid, PefLayoutCell> cells;
-            byte[] layoutBytes;
-            try
+            // Layout, user, parts, then the root last: a root that is not written keeps the old process loadable.
+            var writes = new List<KeyValuePair<string, byte[]>>();
+            Dictionary<Guid, (Guid Origin, Vector2 Position)> positions = null;
+            Dictionary<Guid, PefLayoutCell> cells = null;
+            if (saveLayout)
             {
-                cells = CellsFromProcess(process, written.Form, state, positions);
-                layoutBytes = PefLayoutFile.Write(written.Document, written.Form, cells);
-            }
-            catch (Exception exception)
-            {
-                error(name + LayoutSuffix + " was not written: " + exception.Message);
-                return false;
-            }
+                positions = CapturePositions(process);
+                bool positionsEdited = positions.Any(pair => state.Positions.TryGetValue(pair.Key, out var previous) &&
+                    !previous.Equals(pair.Value));
+                try
+                {
+                    cells = CellsFromProcess(process, written.Form, state, positions);
+                    byte[] layoutBytes = PefLayoutFile.Write(written.Document, written.Form, cells);
+                    writes.Add(new KeyValuePair<string, byte[]>(name + LayoutSuffix, layoutBytes));
+                }
+                catch (Exception exception)
+                {
+                    error(name + LayoutSuffix + " was not written: " + exception.Message);
+                    return false;
+                }
 
-            // Existing user coordinates are independent of changes to the shared layout.
-            byte[] userBytes = null;
-            try
-            {
+                // Preserve the existing user file when saving changes to the shared positions.
                 if (!positionsEdited)
                 {
-                    userBytes = PefUserFile.Write(state.UserState);
+                    try
+                    {
+                        byte[] userBytes = PefUserFile.Write(state.UserState);
+                        writes.Add(new KeyValuePair<string, byte[]>(name + UserSuffix, userBytes));
+                    }
+                    catch (Exception exception)
+                    {
+                        error(name + UserSuffix + " was not written: " + exception.Message);
+                        return false;
+                    }
                 }
-            }
-            catch (Exception exception)
-            {
-                error(name + UserSuffix + " was not written: " + exception.Message);
-                return false;
-            }
-
-            // Layout, user, parts, then the root last: a root that is not written keeps the old process loadable.
-            var writes = new List<KeyValuePair<string, byte[]>>
-            {
-                new KeyValuePair<string, byte[]>(name + LayoutSuffix, layoutBytes),
-            };
-            if (userBytes != null)
-            {
-                writes.Add(new KeyValuePair<string, byte[]>(name + UserSuffix, userBytes));
             }
 
             var writtenNames = new HashSet<string>(StringComparer.Ordinal);
@@ -360,9 +357,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
 
             commitStagedFiles?.Invoke();
-            state.Cells = cells;
-            state.PersistedCells = cells;
-            state.Positions = positions;
+            if (saveLayout)
+            {
+                state.Cells = cells;
+                state.PersistedCells = cells;
+                state.Positions = positions;
+            }
             return true;
         }
 
@@ -535,17 +535,23 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
                 try
                 {
-                    foreach (KeyValuePair<Guid, PefLayoutCell> pair in PefLayoutCells.FromPositions(positions, start, CellSpacing, fixedCells))
+                    // The initial placement of an unarranged chapter needs room for full-size nodes.
+                    bool unarranged = fixedCells.Count == 0 &&
+                        steps.All(step => step.Id == start || needsCellPosition.Contains(step.Id));
+                    int stride = unarranged ? DefaultPlacementStride : 1;
+                    foreach (KeyValuePair<Guid, PefLayoutCell> pair in
+                        PefLayoutCells.FromPositions(positions, start, CellSpacing * stride, fixedCells))
                     {
-                        cells[pair.Key] = pair.Value;
+                        var cell = new PefLayoutCell(pair.Value.X * stride, pair.Value.Y * stride);
+                        cells[pair.Key] = cell;
                         if (needsCellPosition.Contains(pair.Key))
                         {
                             IStep arranged = steps.FirstOrDefault(step => step.Id == pair.Key);
                             if (arranged != null)
                             {
                                 SetPosition(arranged, new Vector2(
-                                    origin.x + (float)(pair.Value.X * CellSpacing),
-                                    origin.y - (float)(pair.Value.Y * CellSpacing)));
+                                    origin.x + (float)(cell.X * CellSpacing),
+                                    origin.y - (float)(cell.Y * CellSpacing)));
                             }
                         }
                     }

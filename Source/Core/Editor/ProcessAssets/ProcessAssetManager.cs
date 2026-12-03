@@ -4,9 +4,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using UnityEditor;
 using VRBuilder.Core.Configuration;
+using VRBuilder.Core.Editor.Authoring;
 using VRBuilder.Core.Editor.Configuration;
 using VRBuilder.Core.IO;
 using VRBuilder.Core.Serialization;
@@ -24,6 +26,13 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private static Dictionary<string, byte[]> savedFileHashes = new Dictionary<string, byte[]>();
         private static PefProcessStore pefStore;
         private static IProcessSerializer pefStoreSerializer;
+        private static readonly StringComparer CheckoutPathComparer = Path.DirectorySeparatorChar == '\\'
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        private static readonly Dictionary<string, ProcessAuthoringDocument> editingCheckouts =
+            new Dictionary<string, ProcessAuthoringDocument>(CheckoutPathComparer);
+        private static readonly ConditionalWeakTable<IProcess, ProcessAuthoringDocument> checkoutByProcess =
+            new ConditionalWeakTable<IProcess, ProcessAuthoringDocument>();
+        private static ProcessAuthoringDocument editingCheckout;
 
         /// <summary>
         /// Called when an external change to the process file is detected.
@@ -40,6 +49,103 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 IProcessSerializer serializer = EditorConfigurator.Instance.Serializer;
                 return serializer is ProcessSerializerV5 || (serializer != null && serializer.FileFormat == "yaml");
             }
+        }
+
+        internal static ProcessSerializerV5 EditingSerializer => EditorConfigurator.Instance.Serializer as ProcessSerializerV5;
+
+        internal static bool IsProjectCheckoutPath(string directory, string name) =>
+            !string.IsNullOrWhiteSpace(directory) && !string.IsNullOrWhiteSpace(name) && EditingSerializer != null &&
+            CheckoutPathComparer.Equals(CheckoutPath(directory), CheckoutPath(ProcessAssetUtils.GetProcessAssetDirectory(name)));
+
+        private static string CheckoutPath(string directory) => Path.GetFullPath(directory).Replace('\\', '/').TrimEnd('/');
+
+        internal static ProcessAuthoringDocument FindEditingCheckout(string directory) =>
+            editingCheckouts.TryGetValue(CheckoutPath(directory), out ProcessAuthoringDocument document) && document.IsCurrent
+                ? document : null;
+
+        internal static void RegisterEditingCheckout(ProcessAuthoringDocument document)
+        {
+            editingCheckouts[CheckoutPath(document.Directory)] = document;
+            checkoutByProcess.GetValue(document.Process, _ => document);
+        }
+
+        internal static void ReleaseEditingCheckout(ProcessAuthoringDocument document)
+        {
+            string path = CheckoutPath(document.Directory);
+            if (editingCheckouts.TryGetValue(path, out ProcessAuthoringDocument existing) && ReferenceEquals(existing, document))
+            {
+                editingCheckouts.Remove(path);
+            }
+        }
+
+        private static ProcessAuthoringDocument CheckoutOf(IProcess process) =>
+            process != null && checkoutByProcess.TryGetValue(process, out ProcessAuthoringDocument document) ? document : null;
+
+        internal static IProcess LoadForEditing(string processName)
+        {
+            editingCheckout = null;
+            if (EditingSerializer == null || string.IsNullOrWhiteSpace(processName))
+            {
+                return Load(processName);
+            }
+
+            string directory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
+            try
+            {
+                ProcessAuthoringDocument document = FindEditingCheckout(directory)
+                    ?? ProcessAuthoringDocument.TryOpenForEditing(directory, processName);
+                if (document == null)
+                {
+                    DisposeWatcher();
+                    savedFileHashes.Clear();
+                    return null;
+                }
+
+                RegisterEditingCheckout(document);
+                editingCheckout = document;
+                document.KeepInEditor = true;
+                savedFileHashes = document.SavedFileDigests();
+                if (Directory.Exists(directory))
+                {
+                    SetupWatcher(processName);
+                    if (HasExternalFileChange())
+                    {
+                        ExternalFileChange?.Invoke(null, EventArgs.Empty);
+                    }
+                }
+                else
+                {
+                    DisposeWatcher();
+                }
+
+                foreach (string diagnostic in document.Diagnostics)
+                {
+                    UnityEngine.Debug.LogWarning(diagnostic);
+                }
+
+                return document.Process;
+            }
+            catch (Exception exception)
+            {
+                editingCheckout = null;
+                UnityEngine.Debug.LogError(exception);
+                DisposeWatcher();
+                savedFileHashes.Clear();
+                return null;
+            }
+        }
+
+        internal static string InvalidateEditingCheckout(IProcess process)
+        {
+            ProcessAuthoringDocument document = CheckoutOf(process);
+            if (document == null)
+            {
+                return process?.Data.Name;
+            }
+
+            ReleaseEditingCheckout(document);
+            document.Invalidate();
+            return document.SavedName;
         }
 
         /// <summary>
@@ -71,6 +177,12 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             if (ProcessAssetUtils.DoesProcessAssetExist(processName))
             {
                 Directory.Delete(ProcessAssetUtils.GetProcessAssetDirectory(processName), true);
+                ProcessAuthoringDocument document = FindEditingCheckout(ProcessAssetUtils.GetProcessAssetDirectory(processName));
+                if (document != null)
+                {
+                    InvalidateEditingCheckout(document.Process);
+                }
+
                 if (UsesPef)
                 {
                     GetPefStore().Forget(ProcessAssetUtils.GetProcessAssetDirectory(processName));
@@ -134,9 +246,34 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// <summary>
         /// Save the <paramref name="process"/> to the file system.
         /// </summary>
-        public static void Save(IProcess process)
+        public static void Save(IProcess process) => Save(process, saveLayout: true);
+
+        /// <summary>Saves the process and optionally persists its graph positions.</summary>
+        public static void Save(IProcess process, bool saveLayout) => SaveForEditor(process, saveLayout, overwrite: false);
+
+        internal static void SaveOverExternalChange(IProcess process) => SaveForEditor(process, saveLayout: true, overwrite: true);
+
+        private static void SaveForEditor(IProcess process, bool saveLayout, bool overwrite)
         {
-            if (watcher != null)
+            ProcessAuthoringDocument checkout = CheckoutOf(process);
+            if (checkout != null)
+            {
+                try
+                {
+                    SaveEditingCheckout(checkout, editor: true, overwrite: overwrite, saveLayout: saveLayout);
+                }
+                catch (Exception exception)
+                {
+                    UnityEngine.Debug.LogError(exception);
+                }
+
+                return;
+            }
+
+            bool updateWatcher = watcher != null && CheckoutPathComparer.Equals(CheckoutPath(watcher.Path),
+                CheckoutPath(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name)));
+            bool watcherWasEnabled = updateWatcher && watcher.EnableRaisingEvents;
+            if (updateWatcher)
             {
                 watcher.EnableRaisingEvents = false;
             }
@@ -145,7 +282,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (UsesPef)
                 {
-                    GetPefStore().Save(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name), process);
+                    GetPefStore().Save(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name), process, null, saveLayout: saveLayout);
                     return;
                 }
 
@@ -186,10 +323,150 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
             finally
             {
-                if (watcher != null)
+                if (updateWatcher)
                 {
                     savedFileHashes = GetFileHashes(watcher.Path);
-                    watcher.EnableRaisingEvents = true;
+                    watcher.EnableRaisingEvents = watcherWasEnabled;
+                }
+            }
+        }
+
+        internal static void SaveEditingCheckout(ProcessAuthoringDocument document, bool editor, bool overwrite, bool saveLayout = true)
+        {
+            if (!document.IsCurrent)
+            {
+                throw new InvalidOperationException("The process checkout is no longer current. Open the process again.");
+            }
+
+            document.RequireMatchingLoadName();
+            IProcess process = document.Process;
+            string oldDirectory = document.Directory;
+            string oldName = document.SavedName;
+            string newName = process.Data.Name;
+            string newDirectory = CheckoutPath(ProcessAssetUtils.GetProcessAssetDirectory(newName));
+            bool rename = !string.Equals(oldName, newName, StringComparison.Ordinal);
+            bool active = ReferenceEquals(editingCheckout, document);
+            bool updateWatcher = watcher != null && CheckoutPathComparer.Equals(CheckoutPath(watcher.Path), CheckoutPath(oldDirectory));
+            bool watcherWasEnabled = updateWatcher && watcher.EnableRaisingEvents;
+            bool directoryMoved = false;
+            bool metaMoved = false;
+            bool saved = false;
+
+            if (updateWatcher)
+            {
+                watcher.EnableRaisingEvents = false;
+            }
+
+            try
+            {
+                if (rename)
+                {
+                    string refusal = PefProcessFileNames.ProcessNameRefusal(newName);
+                    if (refusal != null)
+                    {
+                        throw new InvalidOperationException(refusal);
+                    }
+
+                    if (!overwrite)
+                    {
+                        document.RequireUnchangedFiles();
+                    }
+
+                    if (Directory.Exists(newDirectory) || File.Exists(newDirectory + ".meta") ||
+                        (FindEditingCheckout(newDirectory) is ProcessAuthoringDocument target && !ReferenceEquals(target, document)))
+                    {
+                        throw new IOException("Renaming would overwrite an existing process: " + newName + ".");
+                    }
+
+                    if (Directory.Exists(oldDirectory))
+                    {
+                        Directory.Move(oldDirectory, newDirectory);
+                        directoryMoved = true;
+                        if (File.Exists(oldDirectory + ".meta"))
+                        {
+                            File.Move(oldDirectory + ".meta", newDirectory + ".meta");
+                            metaMoved = true;
+                        }
+                    }
+
+                    document.RebaseDirectory(newDirectory);
+                }
+
+                document.SaveContents(editor, overwrite, saveLayout);
+                saved = true;
+                if (rename)
+                {
+                    editingCheckouts.Remove(CheckoutPath(oldDirectory));
+                    RegisterEditingCheckout(document);
+                    if (active)
+                    {
+                        EditorPrefs.SetString(GlobalEditorHandler.LastEditedProcessNameKey, newName);
+                        string storedFileName = PefProcessFileNames.StoredFileNameIn(newDirectory, newName, File.Exists);
+                        if (RuntimeConfigurator.IsExisting())
+                        {
+                            RuntimeConfigurator.Instance.SetSelectedProcess(
+                                ProcessAssetUtils.GetProcessStreamingAssetsSubdirectory(newName) + "/" + storedFileName);
+                        }
+                    }
+                }
+            }
+            catch (Exception failure)
+            {
+                if (!saved && rename)
+                {
+                    document.RebaseDirectory(oldDirectory);
+                    var failures = new List<Exception> { failure };
+                    if (metaMoved)
+                    {
+                        try
+                        {
+                            File.Move(newDirectory + ".meta", oldDirectory + ".meta");
+                        }
+                        catch (Exception rollbackFailure)
+                        {
+                            failures.Add(rollbackFailure);
+                        }
+                    }
+
+                    if (directoryMoved)
+                    {
+                        try
+                        {
+                            Directory.Move(newDirectory, oldDirectory);
+                        }
+                        catch (Exception rollbackFailure)
+                        {
+                            failures.Add(rollbackFailure);
+                        }
+                    }
+
+                    if (failures.Count > 1)
+                    {
+                        throw new AggregateException("The process could not be renamed and some paths could not be restored.", failures);
+                    }
+                }
+
+                throw;
+            }
+            finally
+            {
+                if (saved && (updateWatcher || active))
+                {
+                    savedFileHashes = document.SavedFileDigests();
+                    try
+                    {
+                        SetupWatcher(newName);
+                    }
+                    catch (Exception exception) when (exception is IOException || exception is ArgumentException || exception is UnauthorizedAccessException)
+                    {
+                        UnityEngine.Debug.LogWarning("The saved process could not be watched for external changes: " + exception.Message);
+                        DisposeWatcher();
+                    }
+                }
+
+                if (updateWatcher && watcher != null)
+                {
+                    watcher.EnableRaisingEvents = watcherWasEnabled;
                 }
             }
         }
@@ -317,6 +594,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private static IProcess LoadPefProcess(string processName)
         {
             string processDirectory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
+            bool updateWatcher = editingCheckout == null;
             PefLoadOutcome outcome;
 
             try
@@ -326,53 +604,67 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             catch (Exception exception)
             {
                 UnityEngine.Debug.LogError(exception);
-                DisposeWatcher();
-                savedFileHashes.Clear();
+                if (updateWatcher)
+                {
+                    DisposeWatcher();
+                    savedFileHashes.Clear();
+                }
+
                 return null;
             }
 
             if (outcome.Process != null)
             {
-                savedFileHashes = GetFileHashes(processDirectory);
-                SetupWatcher(processName);
+                if (updateWatcher)
+                {
+                    savedFileHashes = GetFileHashes(processDirectory);
+                    SetupWatcher(processName);
+                }
+
                 return outcome.Process;
             }
 
-            string jsonPath = $"{processDirectory}/{processName}.json";
-            if (File.Exists(jsonPath) == false)
+            IProcess fallback = LoadEditingFallback(processName, processDirectory);
+            if (fallback == null)
             {
-                DisposeWatcher();
-                savedFileHashes.Clear();
+                if (updateWatcher)
+                {
+                    DisposeWatcher();
+                    savedFileHashes.Clear();
+                }
+
+                return null;
+            }
+
+            GetPefStore().AdoptFallback(processDirectory, fallback, outcome.BackupFailed);
+            if (updateWatcher)
+            {
+                savedFileHashes = GetFileHashes(processDirectory);
+                SetupWatcher(processName);
+            }
+
+            return fallback;
+        }
+
+        internal static IProcess LoadEditingFallback(string processName, string directory)
+        {
+            string jsonPath = $"{directory}/{processName}.json";
+            if (!File.Exists(jsonPath))
+            {
                 return null;
             }
 
             UnityEngine.Debug.LogWarning($"The process '{processName}' has no usable YAML root. Loading its JSON file '{jsonPath}' as a fallback; a later save writes the YAML format.");
-
-            IProcess fallback;
             try
             {
-                fallback = LoadJsonProcess(processName, processDirectory, new NewtonsoftJsonProcessSerializerV4());
+                return LoadJsonProcess(processName, directory, new NewtonsoftJsonProcessSerializerV4());
             }
             catch (Exception exception)
             {
                 UnityEngine.Debug.LogError($"Failed to load the process '{processName}' from '{jsonPath}' because of: \n{exception.Message}");
                 UnityEngine.Debug.LogError(exception);
-                DisposeWatcher();
-                savedFileHashes.Clear();
                 return null;
             }
-
-            if (fallback == null)
-            {
-                DisposeWatcher();
-                savedFileHashes.Clear();
-                return null;
-            }
-
-            GetPefStore().AdoptFallback(processDirectory, fallback, outcome.BackupFailed);
-            savedFileHashes = GetFileHashes(processDirectory);
-            SetupWatcher(processName);
-            return fallback;
         }
 
         /// <summary>
@@ -408,7 +700,25 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
             if (UsesPef)
             {
-                RenamePefProcess(process, oldName, newName, oldDirectory, newDirectory);
+                ProcessAuthoringDocument checkout = CheckoutOf(process);
+                if (checkout != null)
+                {
+                    process.Data.SetName(newName);
+                    try
+                    {
+                        SaveEditingCheckout(checkout, editor: true, overwrite: false, saveLayout: false);
+                    }
+                    catch (Exception exception)
+                    {
+                        process.Data.SetName(oldName);
+                        UnityEngine.Debug.LogError(exception);
+                    }
+                }
+                else
+                {
+                    RenamePefProcess(process, oldName, newName, oldDirectory, newDirectory);
+                }
+
                 return;
             }
 
@@ -486,7 +796,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
 
                 process.Data.SetName(newName);
-                if (GetPefStore().Save(newDirectory, process) == false)
+                if (GetPefStore().Save(newDirectory, process, null, saveLayout: false) == false)
                 {
                     UnityEngine.Debug.LogError($"Process {oldName} was not renamed: saving it as \"{newName}\" was refused. The original name and files were restored.");
                     UndoPefRename(files, process, oldName, newDirectory, moves, filesMoved, directoryMoved, directoryMetaMoved);
@@ -667,6 +977,8 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             if (UsesPef)
             {
                 watcher.Deleted += OnFileChanged;
+                watcher.Created += OnFileChanged;
+                watcher.Renamed += OnFileChanged;
             }
             watcher.Path = ProcessAssetUtils.GetProcessAssetDirectory(processName);
             watcher.Filter = UsesPef ? "*.yaml" : $"*.{EditorConfigurator.Instance.Serializer.FileFormat}";
@@ -684,6 +996,11 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
         private static void OnFileChanged(object sender, FileSystemEventArgs e)
         {
+            if (!ReferenceEquals(sender, watcher))
+            {
+                return;
+            }
+
             if (UsesPef && PefExternalChange.IsExternal(e.Name, e.FullPath, savedFileHashes, ReadFileOrNull) == false)
             {
                 return;

@@ -45,7 +45,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
             }
         }
 
