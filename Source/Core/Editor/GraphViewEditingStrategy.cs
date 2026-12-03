@@ -71,7 +71,7 @@ namespace VRBuilder.Core.Editor
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
             }
         }
 
@@ -80,7 +80,7 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
             }
 
             stepWindow = null;
@@ -105,11 +105,15 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null && CurrentProcess.Data.Name != processName)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
             }
 
             EditorPrefs.SetString(GlobalEditorHandler.LastEditedProcessNameKey, processName);
-            LoadProcess(ProcessAssetManager.Load(processName));
+            IProcess process = ProcessAssetManager.LoadForEditing(processName);
+            if (!ReferenceEquals(process, CurrentProcess))
+            {
+                LoadProcess(process);
+            }
         }
 
         protected virtual void LoadProcess(IProcess newProcess)
@@ -194,7 +198,7 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
             }
         }
 

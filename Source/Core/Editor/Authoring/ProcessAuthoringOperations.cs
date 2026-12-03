@@ -162,19 +162,29 @@ namespace VRBuilder.Core.Editor.Authoring
                 throw new ArgumentException("Supply at least one step position.", nameof(destinations));
             }
 
+            // Transactions prepare all operations before applying any of them.
+            var origins = ProcessAuthoringModel.Elements(process).OfType<IChapter>()
+                .Where(chapter => chapter.Data.Steps.Any(step => step != null && requested.ContainsKey(step.Id)))
+                .ToDictionary(chapter => chapter.Id,
+                    chapter => PefProcessStore.LayoutOriginStep(chapter).StepMetadata?.Position ?? Vector2.zero);
             return Operation("Move step positions", edit =>
             {
                 var positions = new Dictionary<Guid, (IStep Step, Vector2 Position)>();
                 foreach (IChapter chapter in ProcessAuthoringModel.Elements(process).OfType<IChapter>())
                 {
-                    IStep originStep = PefProcessStore.LayoutOriginStep(chapter);
-                    if (originStep == null)
+                    IStep[] steps = chapter.Data.Steps.Where(step => step != null).ToArray();
+                    if (!steps.Any(step => requested.ContainsKey(step.Id)))
                     {
                         continue;
                     }
 
-                    Vector2 origin = originStep.StepMetadata?.Position ?? Vector2.zero;
-                    foreach (IStep step in chapter.Data.Steps.Where(step => step != null))
+                    IStep originStep = PefProcessStore.LayoutOriginStep(chapter);
+                    if (!origins.TryGetValue(chapter.Id, out Vector2 origin))
+                    {
+                        throw new InvalidOperationException($"Chapter {chapter.Id:D} changed before positioning its steps.");
+                    }
+                    const float spacing = (float)PefProcessStore.CellSpacing;
+                    foreach (IStep step in steps)
                     {
                         if (!requested.TryGetValue(step.Id, out Vector2Int cell))
                         {
@@ -187,8 +197,16 @@ namespace VRBuilder.Core.Editor.Authoring
                             throw new ArgumentOutOfRangeException(nameof(destinations), $"Step {step.Id:D} is outside the PEF grid.");
                         }
 
-                        const float spacing = (float)PefProcessStore.CellSpacing;
                         positions.Add(step.Id, (step, origin + new Vector2(cell.x * spacing, -cell.y * spacing)));
+                    }
+
+                    // A valid request relative to the old origin must also fit once the chapter is rebased.
+                    Vector2 newOrigin = PositionAfterMove(originStep);
+                    foreach (IStep step in steps)
+                    {
+                        Vector2 target = PositionAfterMove(step);
+                        ValidateOffset(((double)target.x - newOrigin.x) / spacing, step.Id);
+                        ValidateOffset(((double)target.y - newOrigin.y) / spacing, step.Id);
                     }
                 }
 
@@ -213,7 +231,18 @@ namespace VRBuilder.Core.Editor.Authoring
                     Change(edit, () => metadata.Position, value => metadata.Position = value, target.Position);
                 }
                 edit.Record(Refresh, () => { });
+
+                Vector2 PositionAfterMove(IStep step) => positions.TryGetValue(step.Id, out var updated)
+                    ? updated.Position : step.StepMetadata?.Position ?? Vector2.zero;
             });
+
+            void ValidateOffset(double offset, Guid stepId)
+            {
+                if (double.IsNaN(offset) || Math.Abs(Math.Round(offset, MidpointRounding.AwayFromZero)) > PefLayoutCells.MaxCellOffset)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(destinations), $"Step {stepId:D} is outside the PEF grid relative to the new chapter origin.");
+                }
+            }
         }
 
         /// <summary>Sets a chapter's entry point, or clears it when the step is null.</summary>

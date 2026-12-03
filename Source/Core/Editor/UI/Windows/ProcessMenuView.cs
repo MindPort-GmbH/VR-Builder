@@ -8,6 +8,7 @@ using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Editor.Configuration;
+using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.ProcessValidation;
 using VRBuilder.Core.Editor.UndoRedo;
 using VRBuilder.Core.Entities.Factories;
@@ -227,6 +228,15 @@ namespace VRBuilder.Core.Editor.UI.Windows
                 }
             }
             GUILayout.EndHorizontal();
+
+            GUILayout.Space(VerticalSpace);
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+            {
+                if (GUILayout.Button("Save Process", GUILayout.Width(128)))
+                {
+                    ProcessAssetManager.Save(Process);
+                }
+            }
         }
 
         private void DrawChapterList()

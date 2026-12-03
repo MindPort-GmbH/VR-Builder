@@ -25,28 +25,50 @@ namespace VRBuilder.Core.Editor.Authoring
         private readonly ProcessSerializerV5 serializer;
         private readonly Guid checkoutId = Guid.NewGuid();
         private readonly List<string> diagnostics = new List<string>();
+        private readonly bool projectCheckout;
         private Dictionary<string, byte[]> knownFiles;
+        private IProcess process;
+        private bool allowBackupPrompt;
+        private bool backupFailedOnLoad;
+        private bool loadedNameMismatch;
         private string savedName;
 
-        private ProcessAuthoringDocument(string directory, IPefFileSystem files)
+        private ProcessAuthoringDocument(string directory, IPefFileSystem files, bool projectCheckout)
         {
             if (string.IsNullOrWhiteSpace(directory))
             {
                 throw new ArgumentException("Supply a process folder.", nameof(directory));
             }
 
-            Directory = directory.Replace('\\', '/').TrimEnd('/');
+            Directory = (projectCheckout ? Path.GetFullPath(directory) : directory).Replace('\\', '/').TrimEnd('/');
             this.files = files;
+            this.projectCheckout = projectCheckout;
             stagedFiles = new AuthoringFileTransaction(files);
-            serializer = new ProcessSerializerV5(null, null) { ResourceLocator = new PefAssetResourceLocator() };
-            store = new PefProcessStore(serializer, stagedFiles, (title, message) => false, diagnostics.Add, diagnostics.Add);
+            serializer = projectCheckout ? ProcessAssetManager.EditingSerializer :
+                new ProcessSerializerV5(null, null) { ResourceLocator = new PefAssetResourceLocator() };
+            store = new PefProcessStore(serializer, stagedFiles,
+                (title, message) => allowBackupPrompt && EditorUtility.DisplayDialog(title, message, "Yes", "No"),
+                diagnostics.Add, diagnostics.Add);
         }
 
         /// <summary>The native process. Objects and identifiers remain stable across edits and Undo.</summary>
-        public IProcess Process { get; private set; }
+        public IProcess Process
+        {
+            get
+            {
+                RequireCurrentCheckout();
+                return process;
+            }
+        }
 
         /// <summary>The process folder passed to the PEF file system.</summary>
-        public string Directory { get; }
+        public string Directory { get; private set; }
+
+        /// <summary>Whether this checkout has been closed or replaced.</summary>
+        public bool IsCurrent { get; private set; } = true;
+
+        internal string SavedName => savedName;
+        internal bool KeepInEditor { get; set; }
 
         /// <summary>Diagnostics from the most recent load or save.</summary>
         public IReadOnlyList<string> Diagnostics => diagnostics.AsReadOnly();
@@ -66,7 +88,13 @@ namespace VRBuilder.Core.Editor.Authoring
                 throw new ArgumentException(refusal, nameof(name));
             }
 
-            var document = new ProcessAuthoringDocument(directory, files ?? new PefFileSystem());
+            bool projectCheckout = (files == null || files is PefFileSystem) && ProcessAssetManager.IsProjectCheckoutPath(directory, name);
+            if (projectCheckout && ProcessAssetManager.FindEditingCheckout(directory) != null)
+            {
+                throw new IOException("This process already has an open checkout.");
+            }
+
+            var document = new ProcessAuthoringDocument(directory, files ?? new PefFileSystem(), projectCheckout);
             document.knownFiles = document.Snapshot();
             if (ProcessFileSuffixes.Any(suffix => document.knownFiles.ContainsKey(name + suffix)) ||
                 ProcessPathsAndMetadata().Any(suffix => document.files.Exists(document.Directory + "/" + name + suffix)) ||
@@ -75,9 +103,14 @@ namespace VRBuilder.Core.Editor.Authoring
                 throw new IOException("A process file with this name already exists. Open the existing process or choose another name.");
             }
 
-            document.Process = EntityFactory.CreateProcess(name);
+            document.process = EntityFactory.CreateProcess(name);
             document.savedName = name;
             ProcessAuthoringOperations.InitializeOwnership(document.Process);
+            if (projectCheckout)
+            {
+                ProcessAssetManager.RegisterEditingCheckout(document);
+            }
+
             return document;
         }
 
@@ -85,25 +118,106 @@ namespace VRBuilder.Core.Editor.Authoring
         public static ProcessAuthoringDocument Open(string directory, string name, IPefFileSystem files = null)
         {
             RequireEditMode();
-            var document = new ProcessAuthoringDocument(directory, files ?? new PefFileSystem());
-            document.knownFiles = document.Snapshot();
-            PefLoadOutcome loaded = document.store.TryLoad(document.Directory, name);
-            document.RequireUnchangedFiles();
-            document.stagedFiles.Commit();
-            document.Process = loaded.Process ?? throw new InvalidOperationException("The process could not be loaded. " + string.Join(" ", document.diagnostics));
-            if (!string.Equals(document.Process.Data.Name, name, StringComparison.Ordinal))
+            bool projectCheckout = (files == null || files is PefFileSystem) && ProcessAssetManager.IsProjectCheckoutPath(directory, name);
+            ProcessAuthoringDocument document = projectCheckout ? ProcessAssetManager.FindEditingCheckout(directory) : null;
+            if (document == null)
+            {
+                document = new ProcessAuthoringDocument(directory, files ?? new PefFileSystem(), projectCheckout);
+                document.Load(name, allowFallback: false);
+                if (document.process == null)
+                {
+                    throw new InvalidOperationException("The process could not be loaded. " + string.Join(" ", document.diagnostics));
+                }
+            }
+
+            if (document.loadedNameMismatch || !string.Equals(document.savedName, name, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("The loaded process name differs from its mechanics filename. Resolve the filename/name mismatch before authoring.");
             }
 
-            document.savedName = name;
-            ProcessAuthoringOperations.InitializeOwnership(document.Process);
+            if (projectCheckout)
+            {
+                ProcessAssetManager.RegisterEditingCheckout(document);
+            }
+
             return document;
+        }
+
+        internal static ProcessAuthoringDocument TryOpenForEditing(string directory, string name)
+        {
+            var document = new ProcessAuthoringDocument(directory, new PefFileSystem(), projectCheckout: true);
+            document.Load(name, allowFallback: true);
+            return document.process == null ? null : document;
+        }
+
+        private void Load(string name, bool allowFallback)
+        {
+            knownFiles = Snapshot();
+            PefLoadOutcome loaded = store.TryLoad(Directory, name);
+            RequireUnchangedFiles();
+            backupFailedOnLoad = loaded.BackupFailed;
+            try
+            {
+                stagedFiles.Commit();
+            }
+            catch (Exception exception) when (allowFallback &&
+                (exception is IOException || exception is UnauthorizedAccessException || exception is AggregateException))
+            {
+                diagnostics.Add(exception.Message);
+                backupFailedOnLoad = true;
+            }
+
+            process = loaded.Process;
+            if (process == null && allowFallback)
+            {
+                process = ProcessAssetManager.LoadEditingFallback(name, Directory);
+            }
+
+            if (process != null)
+            {
+                if (backupFailedOnLoad)
+                {
+                    store.AdoptFallback(Directory, process, backupFailed: true);
+                }
+
+                savedName = name;
+                loadedNameMismatch = !string.Equals(process.Data.Name, name, StringComparison.Ordinal);
+                if (loadedNameMismatch)
+                {
+                    diagnostics.Add("The loaded process name differs from its mechanics filename. Resolve the filename/name mismatch before saving.");
+                }
+
+                ProcessAuthoringOperations.InitializeOwnership(process);
+            }
+        }
+
+        /// <summary>Releases an authoring checkout when the Process Editor does not own it.</summary>
+        public void Close()
+        {
+            if (!KeepInEditor)
+            {
+                Invalidate();
+                if (projectCheckout)
+                {
+                    ProcessAssetManager.ReleaseEditingCheckout(this);
+                }
+            }
+        }
+
+        internal void Invalidate() => IsCurrent = false;
+
+        private void RequireCurrentCheckout()
+        {
+            if (!IsCurrent)
+            {
+                throw new InvalidOperationException("This process checkout has been closed or replaced. Open the process again.");
+            }
         }
 
         /// <summary>Executes a reversible individual operation or atomic batch on this process.</summary>
         public void Apply(string name, params ProcessAuthoringOperation[] operations)
         {
+            RequireCurrentCheckout();
             ProcessAuthoringTransaction.Execute(name, operations);
         }
 
@@ -114,22 +228,42 @@ namespace VRBuilder.Core.Editor.Authoring
         public void Save()
         {
             RequireEditMode();
+            RequireCurrentCheckout();
+            if (projectCheckout)
+            {
+                ProcessAssetManager.SaveEditingCheckout(this, editor: false, overwrite: false);
+            }
+            else
+            {
+                SaveContents(editor: false, overwrite: false, saveLayout: true);
+            }
+        }
+
+        internal void SaveContents(bool editor, bool overwrite, bool saveLayout)
+        {
+            RequireCurrentCheckout();
             diagnostics.Clear();
-            RequireUnchangedFiles();
+            if (!overwrite)
+            {
+                RequireUnchangedFiles();
+            }
+
+            Dictionary<string, byte[]> baseline = overwrite ? Snapshot() : knownFiles;
             string name = Process.Data.Name;
             bool renamed = !string.Equals(name, savedName, StringComparison.Ordinal);
-            stagedFiles.Begin(knownFiles.ToDictionary(item => Directory.TrimEnd('/') + "/" + item.Key, item => item.Value, StringComparer.Ordinal));
+            stagedFiles.Begin(baseline.ToDictionary(item => Directory + "/" + item.Key, item => item.Value, StringComparer.Ordinal));
             PefFormRecord previousForm = serializer.FormRecordOf(Process)?.Clone();
+            allowBackupPrompt = editor;
 
             try
             {
                 if (renamed)
                 {
-                    StageRename(name);
+                    StageRename(name, baseline);
                 }
 
                 Dictionary<string, byte[]> committed = null;
-                if (!store.Save(Directory, Process, () => committed = stagedFiles.Commit()))
+                if (!store.Save(Directory, Process, () => committed = stagedFiles.Commit(), saveLayout: saveLayout))
                 {
                     throw new InvalidOperationException("The process was not saved. " + string.Join(" ", diagnostics));
                 }
@@ -146,11 +280,25 @@ namespace VRBuilder.Core.Editor.Authoring
             }
             finally
             {
+                allowBackupPrompt = false;
                 stagedFiles.Discard();
             }
         }
 
-        private void StageRename(string name)
+        internal void RebaseDirectory(string directory)
+        {
+            Directory = directory;
+            if (backupFailedOnLoad)
+            {
+                store.AdoptFallback(Directory, Process, backupFailed: true);
+            }
+        }
+
+        internal Dictionary<string, byte[]> SavedFileDigests() => knownFiles
+            .Where(item => !PefProcessFileNames.IsBackupFileName(item.Key))
+            .ToDictionary(item => Directory + "/" + item.Key, item => PefExternalChange.DigestOf(item.Key, _ => item.Value));
+
+        private void StageRename(string name, Dictionary<string, byte[]> baseline)
         {
             string refusal = PefProcessFileNames.ProcessNameRefusal(name);
             if (refusal != null)
@@ -161,8 +309,8 @@ namespace VRBuilder.Core.Editor.Authoring
             // Use the saved YAML names even if one disappears while planning, so commit checks its expected bytes.
             var otherFiles = files.ListFileNames(Directory)
                 .Where(file => !file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)).ToArray();
-            IEnumerable<string> fileNames = knownFiles.ContainsKey(savedName + MechanicsFileSuffix)
-                ? knownFiles.Keys.Concat(otherFiles)
+            IEnumerable<string> fileNames = baseline.ContainsKey(savedName + MechanicsFileSuffix)
+                ? baseline.Keys.Concat(otherFiles)
                 : Enumerable.Empty<string>();
             IReadOnlyList<PefFileMove> moves = PefProcessRename.PlanOwnFiles(fileNames, savedName, name);
             var moveSources = new HashSet<string>(moves.Select(move => move.From), StringComparer.Ordinal);
@@ -205,13 +353,21 @@ namespace VRBuilder.Core.Editor.Authoring
                 .ToDictionary(name => name, name => files.ReadOrNull(Directory.TrimEnd('/') + "/" + name), StringComparer.Ordinal);
         }
 
-        private void RequireUnchangedFiles()
+        internal void RequireUnchangedFiles()
         {
             Dictionary<string, byte[]> current = Snapshot();
             if (current.Count != knownFiles.Count || current.Any(item => !knownFiles.TryGetValue(item.Key, out byte[] expected)
                 || !AuthoringFileTransaction.Equal(item.Value, expected)))
             {
                 throw new IOException("Process files changed outside this authoring document. Reopen the process before saving.");
+            }
+        }
+
+        internal void RequireMatchingLoadName()
+        {
+            if (loadedNameMismatch)
+            {
+                throw new InvalidOperationException("The loaded process name differs from its mechanics filename. Resolve the filename/name mismatch before saving.");
             }
         }
 
