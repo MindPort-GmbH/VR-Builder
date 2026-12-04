@@ -19,8 +19,8 @@ namespace VRBuilder.Core.Editor.Authoring
     /// <summary>Reads native authoring entities and converts dynamic parameter data without exposing serializer internals.</summary>
     public static class ProcessAuthoringModel
     {
-        /// <summary>The spacing of the shared layout grid in graph units.</summary>
-        public static double CellSpacing => PefProcessStore.CellSpacing;
+        /// <summary>The legacy fallback grid spacing in canvas units.</summary>
+        public static float GridSize => PefProcessStore.GridSize;
 
         /// <summary>Returns an opaque revision of the live positions, chapter membership and chapter origins.</summary>
         public static string LayoutRevision(IProcess process)
@@ -70,34 +70,22 @@ namespace VRBuilder.Core.Editor.Authoring
             var result = new Dictionary<Guid, AuthoringStepLayout>();
             foreach (IChapter chapter in Elements(document.Process).OfType<IChapter>())
             {
-                IStep originStep = PefProcessStore.LayoutOriginStep(chapter);
-                if (originStep == null)
-                {
-                    continue;
-                }
-
-                Vector2 origin = originStep.StepMetadata?.Position ?? Vector2.zero;
                 foreach (IStep step in chapter.Data.Steps.Where(candidate => candidate != null))
                 {
                     Vector2 position = step.StepMetadata?.Position ?? Vector2.zero;
-                    Vector2Int cell = new Vector2Int(RelativeCell((double)position.x - origin.x),
-                        RelativeCell((double)origin.y - position.y));
                     bool measured = ProcessGraphViewWindow.TryReadStepSize(document.Process, step, out Vector2 size);
                     if (!measured)
                     {
                         size = EstimateStepSize(step);
                     }
 
-                    result.Add(step.Id, new AuthoringStepLayout(chapter.Id, position, cell, document.SavedCell(step.Id),
+                    result.Add(step.Id, new AuthoringStepLayout(chapter.Id, position, document.SavedPosition(step.Id),
                         size, measured));
                 }
             }
 
             return result;
         }
-
-        private static int RelativeCell(double offset) =>
-            checked((int)Math.Round(offset / CellSpacing, MidpointRounding.AwayFromZero));
 
         private static Vector2 EstimateStepSize(IStep step)
         {
@@ -325,21 +313,19 @@ namespace VRBuilder.Core.Editor.Authoring
     /// <summary>A detached snapshot of a step's position and dimensions in the process editor.</summary>
     public sealed class AuthoringStepLayout
     {
-        internal AuthoringStepLayout(Guid chapterId, Vector2 position, Vector2Int cell, Vector2Int? savedCell,
+        internal AuthoringStepLayout(Guid chapterId, Vector2 position, Vector2? savedPosition,
             Vector2 size, bool sizeMeasured)
         {
             ChapterId = chapterId;
             Position = position;
-            Cell = cell;
-            SavedCell = savedCell;
+            SavedPosition = savedPosition;
             Size = size;
             SizeMeasured = sizeMeasured;
         }
 
         public Guid ChapterId { get; }
         public Vector2 Position { get; }
-        public Vector2Int Cell { get; }
-        public Vector2Int? SavedCell { get; }
+        public Vector2? SavedPosition { get; }
         public Vector2 Size { get; }
         public bool SizeMeasured { get; }
     }
