@@ -184,6 +184,15 @@ namespace VRBuilder.Core.Editor.Authoring
             }
         }
 
+        /// <summary>Replaces a scene reference parameter with one existing group GUID.</summary>
+        public static ProcessAuthoringOperation BindGroup(IEntity entity, string name, Guid groupId)
+        {
+            ProcessAuthoringSceneOperations.RequireGroup(groupId);
+            var reference = EmptySceneReference(Parameter(entity, name));
+            reference.ResetGuids(new[] { groupId });
+            return ProcessAuthoringOperations.SetParameter(entity, name, reference);
+        }
+
         /// <summary>Builds a Fix It edit for the capability required by a named scene parameter.</summary>
         public static ProcessAuthoringOperation FixIt(IEntity entity, string name, GameObject target) =>
             ProcessAuthoringSceneOperations.FixIt(target, EmptySceneReference(Parameter(entity, name)).GetReferenceType());
