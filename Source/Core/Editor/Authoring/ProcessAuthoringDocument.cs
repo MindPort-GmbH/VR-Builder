@@ -69,6 +69,7 @@ namespace VRBuilder.Core.Editor.Authoring
 
         internal string SavedName => savedName;
         internal bool KeepInEditor { get; set; }
+        private int authoringUsers;
 
         /// <summary>Diagnostics from the most recent load or save.</summary>
         public IReadOnlyList<string> Diagnostics => diagnostics.AsReadOnly();
@@ -111,6 +112,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 ProcessAssetManager.RegisterEditingCheckout(document);
             }
 
+            document.authoringUsers++;
             return document;
         }
 
@@ -140,6 +142,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 ProcessAssetManager.RegisterEditingCheckout(document);
             }
 
+            document.authoringUsers++;
             return document;
         }
 
@@ -194,7 +197,17 @@ namespace VRBuilder.Core.Editor.Authoring
         /// <summary>Releases an authoring checkout when the Process Editor does not own it.</summary>
         public void Close()
         {
-            if (!KeepInEditor)
+            if (authoringUsers > 0)
+            {
+                authoringUsers--;
+            }
+
+            ReleaseIfUnused();
+        }
+
+        internal void ReleaseIfUnused()
+        {
+            if (!KeepInEditor && authoringUsers == 0)
             {
                 Invalidate();
                 if (projectCheckout)
@@ -235,11 +248,11 @@ namespace VRBuilder.Core.Editor.Authoring
             }
             else
             {
-                SaveContents(editor: false, overwrite: false, saveLayout: true);
+                SaveContents(editor: false, overwrite: false);
             }
         }
 
-        internal void SaveContents(bool editor, bool overwrite, bool saveLayout)
+        internal void SaveContents(bool editor, bool overwrite)
         {
             RequireCurrentCheckout();
             diagnostics.Clear();
@@ -263,7 +276,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 Dictionary<string, byte[]> committed = null;
-                if (!store.Save(Directory, Process, () => committed = stagedFiles.Commit(), saveLayout: saveLayout))
+                if (!store.Save(Directory, Process, () => committed = stagedFiles.Commit()))
                 {
                     throw new InvalidOperationException("The process was not saved. " + string.Join(" ", diagnostics));
                 }

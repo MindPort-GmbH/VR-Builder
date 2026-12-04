@@ -28,6 +28,13 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows
         }
 
         /// <inheritdoc/>
+        public override void HandleProcessWindowClosed(ProcessEditorWindow window)
+        {
+            base.HandleProcessWindowClosed(window);
+            PushSelectionToAllViews();
+        }
+
+        /// <inheritdoc/>
         public override void HandleNewStepWindow(IStepView window)
         {
             if (window != null && stepViews.Contains(window) == false)
@@ -45,7 +52,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
+                ProcessAssetManager.Save(CurrentProcess);
             }
         }
 

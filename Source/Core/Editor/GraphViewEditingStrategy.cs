@@ -28,7 +28,14 @@ namespace VRBuilder.Core.Editor
         public virtual void HandleNewProcessWindow(ProcessEditorWindow window)
         {
             processWindow = window;
-            processWindow.SetProcess(CurrentProcess);
+            if (CurrentProcess == null)
+            {
+                LoadProcess(ProcessAssetManager.LoadForEditing(EditorPrefs.GetString(GlobalEditorHandler.LastEditedProcessNameKey)));
+            }
+            else
+            {
+                processWindow.SetProcess(CurrentProcess);
+            }
         }
 
         /// <inheritdoc/>
@@ -71,8 +78,12 @@ namespace VRBuilder.Core.Editor
 
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
+                ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.StopEditing(CurrentProcess);
             }
+
+            processWindow = null;
+            LoadProcess(null);
         }
 
         /// <inheritdoc/>
@@ -80,7 +91,7 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
+                ProcessAssetManager.Save(CurrentProcess);
             }
 
             stepWindow = null;
@@ -105,11 +116,12 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null && CurrentProcess.Data.Name != processName)
             {
-                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
+                ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.StopEditing(CurrentProcess);
             }
 
             EditorPrefs.SetString(GlobalEditorHandler.LastEditedProcessNameKey, processName);
-            IProcess process = ProcessAssetManager.LoadForEditing(processName);
+            IProcess process = processWindow == null ? null : ProcessAssetManager.LoadForEditing(processName);
             if (!ReferenceEquals(process, CurrentProcess))
             {
                 LoadProcess(process);
@@ -198,7 +210,7 @@ namespace VRBuilder.Core.Editor
         {
             if (CurrentProcess != null)
             {
-                ProcessAssetManager.Save(CurrentProcess, saveLayout: false);
+                ProcessAssetManager.Save(CurrentProcess);
             }
         }
 
