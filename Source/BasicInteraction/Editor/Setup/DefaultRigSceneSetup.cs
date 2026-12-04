@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using VRBuilder.Core.Configuration;
@@ -31,7 +32,8 @@ namespace VRBuilder.BasicInteraction.Editor.Setup
         public override void Setup(ISceneSetupConfiguration configuration)
         {
             Camera oldCamera = FindSceneCamera();
-            GameObject rig = SetupPrefab(GetRigPath(configuration), configuration.ParentObjectsHierarchy);
+            string rigPath = GetRigPath(configuration);
+            GameObject rig = SetupPrefab(rigPath, configuration.ParentObjectsHierarchy);
             if (oldCamera != null && oldCamera.gameObject != rig && oldCamera.gameObject.name != "USER_DUMMY")
             {
                 UnityEngine.Object.DestroyImmediate(oldCamera.gameObject);
@@ -40,6 +42,8 @@ namespace VRBuilder.BasicInteraction.Editor.Setup
             {
                 return;
             }
+
+            RemoveUnsupportedPanelInput(rig, rigPath);
 
             foreach (ILayerConfigurator layerConfigurator in rig.GetComponentsInChildren<ILayerConfigurator>())
             {
@@ -51,6 +55,28 @@ namespace VRBuilder.BasicInteraction.Editor.Setup
                     default:
                         break;
                 }
+            }
+        }
+
+        private void RemoveUnsupportedPanelInput(GameObject rig, string rigPath)
+        {
+            if ((rigPath != "VRB_XR_Setup" && rigPath != "VRB_XR_Setup_Hands")
+                || typeof(UnityEngine.UIElements.VisualElement).Assembly.GetType("UnityEngine.UIElements.PanelInputConfiguration") != null)
+            {
+                return;
+            }
+
+            string source = AssetDatabase.GetAssetPath(FindPrefab(rigPath));
+            if (source != $"Packages/co.mindport.vrbuilder.core/Source/XRInteraction/StaticAssets/Prefabs/Resources/{rigPath}.prefab")
+            {
+                return;
+            }
+
+            // The shipped EventSystem references one native component introduced after Unity 6000.0.
+            Transform eventSystem = rig.GetComponentsInChildren<Transform>(true).FirstOrDefault(child => child.name == "EventSystem");
+            if (eventSystem != null && GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(eventSystem.gameObject) == 1)
+            {
+                GameObjectUtility.RemoveMonoBehavioursWithMissingScript(eventSystem.gameObject);
             }
         }
 
