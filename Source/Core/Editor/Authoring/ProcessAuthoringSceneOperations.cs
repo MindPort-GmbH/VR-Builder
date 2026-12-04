@@ -25,9 +25,65 @@ namespace VRBuilder.Core.Editor.Authoring
         string Setup(GameObject target, bool applyVrbDefaults);
     }
 
+    /// <summary>Optional settings shared by the teleportation anchor authoring adapters.</summary>
+    public sealed class TeleportationAnchorOptions
+    {
+        public bool ApplyVrbDefaults { get; set; } = true;
+        public bool AddDefaultMarker { get; set; }
+        public bool AddSnapVolume { get; set; }
+        public bool AddInteractionAffordance { get; set; }
+        public bool AddProximityEntry { get; set; }
+    }
+
+    /// <summary>Sets up a teleportation anchor using the installed interaction implementation.</summary>
+    public interface ITeleportationAnchorAuthoring
+    {
+        /// <summary>Configures the target and reports newly added helpers.</summary>
+        string Setup(GameObject target, Transform destination, TeleportationAnchorOptions options, out string[] addedHelpers);
+    }
+
     /// <summary>Scene reference edits and the inspector's automatic property setup for authoring transactions.</summary>
     public static class ProcessAuthoringSceneOperations
     {
+        /// <summary>Sets up a teleportation anchor and returns its bindable scene reference.</summary>
+        public static object SetupTeleportationAnchor(GameObject target, GameObject destination, TeleportationAnchorOptions options)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                throw new InvalidOperationException("Teleportation anchor setup requires Edit Mode.");
+            }
+
+            if (!target || !target.scene.isLoaded || !target.scene.path.StartsWith("Assets/", StringComparison.Ordinal)
+                || !AssetDatabase.LoadAssetAtPath<SceneAsset>(target.scene.path) || PrefabStageUtility.GetPrefabStage(target) != null)
+            {
+                throw new ArgumentException("targetId must identify an object in a loaded, saved scene.");
+            }
+
+            if (destination && destination.scene != target.scene)
+            {
+                throw new ArgumentException("destinationId must identify an object in the same scene as the anchor.");
+            }
+
+            Type[] implementations = TypeCache.GetTypesDerivedFrom<ITeleportationAnchorAuthoring>()
+                .Where(type => !type.IsAbstract).ToArray();
+            if (implementations.Length != 1)
+            {
+                throw new InvalidOperationException("Teleportation anchor setup requires exactly one installed VR Builder interaction implementation.");
+            }
+
+            options = options ?? new TeleportationAnchorOptions();
+            var authoring = (ITeleportationAnchorAuthoring)Activator.CreateInstance(implementations[0]);
+            string action = authoring.Setup(target, destination ? destination.transform : null, options, out string[] addedHelpers);
+            return new
+            {
+                targetId = target.GetComponent<ProcessSceneObject>().Guid.ToString("D"),
+                scenePath = target.scene.path,
+                action,
+                applyVrbDefaults = options.ApplyVrbDefaults,
+                addedHelpers,
+            };
+        }
+
         /// <summary>Sets up a teleportation area in a loaded, saved scene.</summary>
         public static object SetupTeleportationArea(GameObject target, bool applyVrbDefaults = true)
         {
