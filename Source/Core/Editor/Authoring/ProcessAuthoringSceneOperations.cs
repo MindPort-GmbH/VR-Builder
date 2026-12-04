@@ -7,11 +7,136 @@ using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.SceneObjects;
 
+using VRBuilder.Core.Settings;
+using UnityEditor.SceneManagement;
+
 namespace VRBuilder.Core.Editor.Authoring
 {
     /// <summary>Scene reference edits and the inspector's automatic property setup for authoring transactions.</summary>
     public static class ProcessAuthoringSceneOperations
     {
+        /// <summary>Lists matching group definitions with membership counts in loaded scenes.</summary>
+        public static object ListGroups(string query)
+        {
+            var members = LoadedGroupMembers();
+            return SceneObjectGroups.Instance.Groups
+                .Where(group => string.IsNullOrEmpty(query) || group.Label.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                .OrderBy(group => group.Label, StringComparer.OrdinalIgnoreCase).ThenBy(group => group.Guid)
+                .Select(group => new { groupId = group.Guid, name = group.Label, memberCount = members.Count(member => member.HasGuid(group.Guid)) })
+                .ToArray();
+        }
+
+        /// <summary>Creates a group and assigns its initial members in one Undo action.</summary>
+        public static object CreateGroup(string name, IEnumerable<GameObject> targets)
+        {
+            RequireGroupEditMode();
+            var settings = SceneObjectGroups.Instance;
+            if (string.IsNullOrWhiteSpace(name) || !settings.CanCreateGroup(name))
+            {
+                throw new ArgumentException("Supply an available group name.");
+            }
+
+            var members = GroupMembers(targets);
+            Guid id = Guid.NewGuid();
+            ChangeGroup("Create Scene Object Group", members, () =>
+            {
+                if (settings.CreateGroup(name, id) == null)
+                {
+                    throw new InvalidOperationException("The group could not be created.");
+                }
+
+                foreach (var member in members)
+                {
+                    ChangeMembership(member, id, true);
+                }
+                settings.Save();
+            }, settings);
+            return new { groupId = id, name = settings.GetLabel(id), memberCount = members.Length };
+        }
+
+        /// <summary>Applies an atomic membership delta to an existing group.</summary>
+        public static object UpdateGroupMembers(Guid groupId, IEnumerable<GameObject> addTargets, IEnumerable<GameObject> removeTargets)
+        {
+            RequireGroupEditMode();
+            RequireGroup(groupId);
+            var add = GroupMembers(addTargets);
+            var remove = GroupMembers(removeTargets);
+            if (add.Length + remove.Length == 0 || add.Intersect(remove).Any())
+            {
+                throw new ArgumentException("Supply at least one target and do not add and remove the same object.");
+            }
+            add = add.Where(member => !member.HasGuid(groupId)).ToArray();
+            remove = remove.Where(member => member.HasGuid(groupId)).ToArray();
+            if (add.Length + remove.Length > 0)
+            {
+                ChangeGroup("Update Scene Object Group Members", add.Concat(remove), () =>
+                {
+                    foreach (var member in add) ChangeMembership(member, groupId, true);
+                    foreach (var member in remove) ChangeMembership(member, groupId, false);
+                });
+            }
+            return new { groupId, memberCount = LoadedGroupMembers().Count(member => member.HasGuid(groupId)), addedCount = add.Length, removedCount = remove.Length };
+        }
+
+        internal static void RequireGroup(Guid groupId)
+        {
+            if (!SceneObjectGroups.Instance.GroupExists(groupId))
+            {
+                throw new ArgumentException($"Unknown scene group '{groupId}'. Use scene-group-list.");
+            }
+        }
+
+        private static void RequireGroupEditMode()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                throw new InvalidOperationException("Scene group editing requires Edit Mode.");
+            }
+        }
+
+        private static ProcessSceneObject[] LoadedGroupMembers() =>
+            UnityEngine.Object.FindObjectsByType<ProcessSceneObject>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .Where(member => member.gameObject.scene.IsValid() && member.gameObject.scene.isLoaded).ToArray();
+
+        private static ProcessSceneObject[] GroupMembers(IEnumerable<GameObject> targets) =>
+            targets.Select(target =>
+            {
+                if (target == null || !target.scene.IsValid() || !target.scene.isLoaded || string.IsNullOrEmpty(target.scene.path))
+                {
+                    throw new ArgumentException("Group targets must belong to loaded, saved scenes.");
+                }
+                return target.GetComponent<ProcessSceneObject>() ??
+                    throw new ArgumentException($"'{target.name}' needs a ProcessSceneObject component.");
+            }).Distinct().ToArray();
+
+        private static void ChangeGroup(string label, IEnumerable<ProcessSceneObject> members, Action apply, SceneObjectGroups settings = null)
+        {
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName(label);
+            try
+            {
+                var objects = members.Cast<UnityEngine.Object>();
+                if (settings != null) objects = objects.Append(settings);
+                Undo.RegisterCompleteObjectUndo(objects.ToArray(), label);
+                apply();
+                Undo.CollapseUndoOperations(group);
+            }
+            catch
+            {
+                Undo.RevertAllDownToGroup(group);
+                throw;
+            }
+        }
+
+        private static void ChangeMembership(ProcessSceneObject member, Guid groupId, bool add)
+        {
+            if (add) member.AddGuid(groupId);
+            else member.RemoveGuid(groupId);
+            PrefabUtility.RecordPrefabInstancePropertyModifications(member);
+            EditorSceneManager.MarkSceneDirty(member.gameObject.scene);
+        }
+
         /// <summary>Adds the required scene property through the existing Fix It setup logic.</summary>
         public static ProcessAuthoringOperation FixIt(GameObject target, Type requiredCapability)
         {
