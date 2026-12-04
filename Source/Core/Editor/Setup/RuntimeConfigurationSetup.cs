@@ -4,6 +4,7 @@
 
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using VRBuilder.Core.Configuration;
 
 namespace VRBuilder.Core.Editor.Setup
@@ -18,7 +19,7 @@ namespace VRBuilder.Core.Editor.Setup
         /// <inheritdoc/>
         public override void Setup(ISceneSetupConfiguration configuration)
         {
-            if (RuntimeConfigurator.Exists == false)
+            if (SceneSetupService.FindRuntimeConfigurator(SceneManager.GetActiveScene()) == null)
             {
                 GameObject obj = new GameObject(ProcessConfigurationName);
                 RuntimeConfigurator configurator = obj.AddComponent<RuntimeConfigurator>();

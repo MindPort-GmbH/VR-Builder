@@ -40,6 +40,9 @@ namespace VRBuilder.Core.Editor.Setup
         /// </summary>
         public Action<object> ChangedCallback { get; private set; }
 
+        /// <summary>Applies an option while recording each confirmed change, including changes before a later failure.</summary>
+        public Action<object, Action<string>> ApplyWithReporting { get; set; }
+
         public SceneSetupParameter(string label, Type type, object defaultValue, string tooltip = "", Func<bool> isDisabled = null, Action<object> changedCallback = null)
         {
             Label = label;

@@ -267,6 +267,88 @@ namespace VRBuilder.Core.Editor.ProcessAssets
 
         internal static void SaveOverExternalChange(IProcess process) => SaveForEditor(process, overwrite: true);
 
+        internal static void EnsureProcessPathAvailable(string directory)
+        {
+            if (Directory.Exists(directory) || File.Exists(directory) ||
+                File.Exists(directory + ".meta") || Directory.Exists(directory + ".meta"))
+            {
+                throw new IOException($"The process directory path is already occupied '{directory}'.");
+            }
+        }
+
+        internal static string SaveNewProcess(IProcess process)
+        {
+            string processName = process.Data.Name;
+            string directory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
+            EnsureProcessPathAvailable(directory);
+            string assetPath = ProcessAssetUtils.GetProcessAssetPath(processName);
+            string stagingDirectory = Path.Combine(Path.GetDirectoryName(directory), $".vrbuilder-{Guid.NewGuid():N}");
+
+            void Publish()
+            {
+                if (!File.Exists(Path.Combine(stagingDirectory, Path.GetFileName(assetPath))))
+                {
+                    throw new IOException($"The process file could not be created at '{assetPath}'.");
+                }
+
+                EnsureProcessPathAvailable(directory);
+                Directory.Move(stagingDirectory, directory);
+            }
+
+            try
+            {
+                // Both serializers write to a staging directory so a competing destination survives publication.
+                if (UsesPef)
+                {
+                    if (!GetPefStore().Save(stagingDirectory, process, Publish))
+                    {
+                        throw new IOException($"The process file could not be created at '{assetPath}'.");
+                    }
+                }
+                else
+                {
+                    SaveNewSerializedAssets(stagingDirectory, process);
+                    Publish();
+                }
+
+                return assetPath;
+            }
+            finally
+            {
+                if (Directory.Exists(stagingDirectory))
+                {
+                    Directory.Delete(stagingDirectory, recursive: true);
+                }
+            }
+        }
+
+        private static void SaveNewSerializedAssets(string directory, IProcess process)
+        {
+            IProcessSerializer serializer = EditorConfigurator.Instance.Serializer;
+            var strategy = EditorConfigurator.Instance.ProcessAssetStrategy;
+            IDictionary<string, byte[]> assetData = strategy.CreateSerializedProcessAssets(process, serializer);
+            var files = new PefFileSystem();
+
+            void CreateFile(string name, byte[] data)
+            {
+                string path = Path.Combine(directory, $"{name}.{serializer.FileFormat}");
+                if (!files.CreateNew(path, data))
+                {
+                    throw new IOException($"The process file already exists at '{path}'.");
+                }
+            }
+
+            foreach (KeyValuePair<string, byte[]> asset in assetData)
+            {
+                CreateFile(asset.Key, asset.Value);
+            }
+
+            if (strategy.CreateManifest)
+            {
+                CreateFile(BaseRuntimeConfiguration.ManifestFileName, CreateSerializedManifest(assetData));
+            }
+        }
+
         private static void SaveForEditor(IProcess process, bool overwrite)
         {
             ProcessAuthoringDocument checkout = CheckoutOf(process);
