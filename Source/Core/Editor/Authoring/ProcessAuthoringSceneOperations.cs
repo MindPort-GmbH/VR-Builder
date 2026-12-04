@@ -6,15 +6,67 @@ using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.SceneObjects;
-
 using VRBuilder.Core.Settings;
 using UnityEditor.SceneManagement;
 
 namespace VRBuilder.Core.Editor.Authoring
 {
+    /// <summary>Creates a snap zone using the installed interaction implementation.</summary>
+    public interface ISnapZoneAuthoring
+    {
+        /// <summary>Creates a zone and returns the GUIDs it accepts.</summary>
+        GameObject Create(GameObject source, Transform placement, bool useGroups, out Guid[] acceptedGuids);
+    }
+
     /// <summary>Scene reference edits and the inspector's automatic property setup for authoring transactions.</summary>
     public static class ProcessAuthoringSceneOperations
     {
+        /// <summary>Creates a zone in a loaded scene and returns its bindable VR Builder GUID.</summary>
+        public static object CreateSnapZone(GameObject source, GameObject placement, string mode)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                throw new InvalidOperationException("Snap zone creation requires Edit Mode.");
+            }
+
+            if (source == null || !source.scene.isLoaded || !source.scene.path.StartsWith("Assets/", StringComparison.Ordinal)
+                || !source.scene.path.EndsWith(".unity", StringComparison.OrdinalIgnoreCase)
+                || !AssetDatabase.LoadAssetAtPath<SceneAsset>(source.scene.path)
+                || PrefabStageUtility.GetPrefabStage(source) != null)
+            {
+                throw new ArgumentException("sourceId must identify an object in a loaded, saved scene.");
+            }
+
+            if (placement != null && placement.scene != source.scene)
+            {
+                throw new ArgumentException("placementTargetId must identify an object in the same scene as sourceId.");
+            }
+
+            if (mode != "object" && mode != "groups")
+            {
+                throw new ArgumentException("mode must be 'object' or 'groups'.");
+            }
+
+            Type[] implementations = TypeCache.GetTypesDerivedFrom<ISnapZoneAuthoring>()
+                .Where(type => !type.IsAbstract).ToArray();
+            if (implementations.Length != 1)
+            {
+                throw new InvalidOperationException("Snap zone creation requires exactly one installed VR Builder interaction implementation.");
+            }
+
+            var authoring = (ISnapZoneAuthoring)Activator.CreateInstance(implementations[0]);
+            GameObject zone = authoring.Create(source, placement != null ? placement.transform : source.transform,
+                mode == "groups", out Guid[] acceptedGuids);
+            return new
+            {
+                targetId = zone.GetComponent<ProcessSceneObject>().Guid.ToString("D"),
+                hierarchyPath = "/" + zone.name,
+                scenePath = zone.scene.path,
+                mode,
+                acceptedGuids,
+            };
+        }
+
         /// <summary>Lists matching group definitions with membership counts in loaded scenes.</summary>
         public static object ListGroups(string query)
         {
