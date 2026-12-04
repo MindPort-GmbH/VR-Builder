@@ -224,7 +224,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// </summary>
         public bool Save(string directory, IProcess process) => Save(directory, process, null);
 
-        internal bool Save(string directory, IProcess process, Action commitStagedFiles, bool saveLayout = true)
+        internal bool Save(string directory, IProcess process, Action commitStagedFiles)
         {
             if (directory == null) throw new ArgumentNullException(nameof(directory));
             if (process == null) throw new ArgumentNullException(nameof(process));
@@ -246,7 +246,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 return false;
             }
 
-            if (saveLayout && !PositionsAreFinite(process))
+            if (!PositionsAreFinite(process))
             {
                 error("The process was not saved because a step has a position that is not a finite number.");
                 return false;
@@ -285,38 +285,34 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             ProcessState state = GetOrCreate(process);
             // Layout, user, parts, then the root last: a root that is not written keeps the old process loadable.
             var writes = new List<KeyValuePair<string, byte[]>>();
-            Dictionary<Guid, (Guid Origin, Vector2 Position)> positions = null;
-            Dictionary<Guid, PefLayoutCell> cells = null;
-            if (saveLayout)
+            Dictionary<Guid, PefLayoutCell> cells;
+            var positions = CapturePositions(process);
+            bool positionsEdited = positions.Any(pair => state.Positions.TryGetValue(pair.Key, out var previous) &&
+                !previous.Equals(pair.Value));
+            try
             {
-                positions = CapturePositions(process);
-                bool positionsEdited = positions.Any(pair => state.Positions.TryGetValue(pair.Key, out var previous) &&
-                    !previous.Equals(pair.Value));
+                cells = CellsFromProcess(process, written.Form, state, positions);
+                byte[] layoutBytes = PefLayoutFile.Write(written.Document, written.Form, cells);
+                writes.Add(new KeyValuePair<string, byte[]>(name + LayoutSuffix, layoutBytes));
+            }
+            catch (Exception exception)
+            {
+                error(name + LayoutSuffix + " was not written: " + exception.Message);
+                return false;
+            }
+
+            // Preserve the existing user file when saving changes to the shared positions.
+            if (!positionsEdited)
+            {
                 try
                 {
-                    cells = CellsFromProcess(process, written.Form, state, positions);
-                    byte[] layoutBytes = PefLayoutFile.Write(written.Document, written.Form, cells);
-                    writes.Add(new KeyValuePair<string, byte[]>(name + LayoutSuffix, layoutBytes));
+                    byte[] userBytes = PefUserFile.Write(state.UserState);
+                    writes.Add(new KeyValuePair<string, byte[]>(name + UserSuffix, userBytes));
                 }
                 catch (Exception exception)
                 {
-                    error(name + LayoutSuffix + " was not written: " + exception.Message);
+                    error(name + UserSuffix + " was not written: " + exception.Message);
                     return false;
-                }
-
-                // Preserve the existing user file when saving changes to the shared positions.
-                if (!positionsEdited)
-                {
-                    try
-                    {
-                        byte[] userBytes = PefUserFile.Write(state.UserState);
-                        writes.Add(new KeyValuePair<string, byte[]>(name + UserSuffix, userBytes));
-                    }
-                    catch (Exception exception)
-                    {
-                        error(name + UserSuffix + " was not written: " + exception.Message);
-                        return false;
-                    }
                 }
             }
 
@@ -357,12 +353,9 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
 
             commitStagedFiles?.Invoke();
-            if (saveLayout)
-            {
-                state.Cells = cells;
-                state.PersistedCells = cells;
-                state.Positions = positions;
-            }
+            state.Cells = cells;
+            state.PersistedCells = cells;
+            state.Positions = positions;
             return true;
         }
 

@@ -81,6 +81,23 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private static ProcessAuthoringDocument CheckoutOf(IProcess process) =>
             process != null && checkoutByProcess.TryGetValue(process, out ProcessAuthoringDocument document) ? document : null;
 
+        internal static void StopEditing(IProcess process)
+        {
+            ProcessAuthoringDocument document = CheckoutOf(process);
+            if (document != null)
+            {
+                document.KeepInEditor = false;
+                document.ReleaseIfUnused();
+            }
+
+            if (ReferenceEquals(editingCheckout, document))
+            {
+                editingCheckout = null;
+                DisposeWatcher();
+                savedFileHashes.Clear();
+            }
+        }
+
         internal static IProcess LoadForEditing(string processName)
         {
             editingCheckout = null;
@@ -246,21 +263,18 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         /// <summary>
         /// Save the <paramref name="process"/> to the file system.
         /// </summary>
-        public static void Save(IProcess process) => Save(process, saveLayout: true);
+        public static void Save(IProcess process) => SaveForEditor(process, overwrite: false);
 
-        /// <summary>Saves the process and optionally persists its graph positions.</summary>
-        public static void Save(IProcess process, bool saveLayout) => SaveForEditor(process, saveLayout, overwrite: false);
+        internal static void SaveOverExternalChange(IProcess process) => SaveForEditor(process, overwrite: true);
 
-        internal static void SaveOverExternalChange(IProcess process) => SaveForEditor(process, saveLayout: true, overwrite: true);
-
-        private static void SaveForEditor(IProcess process, bool saveLayout, bool overwrite)
+        private static void SaveForEditor(IProcess process, bool overwrite)
         {
             ProcessAuthoringDocument checkout = CheckoutOf(process);
             if (checkout != null)
             {
                 try
                 {
-                    SaveEditingCheckout(checkout, editor: true, overwrite: overwrite, saveLayout: saveLayout);
+                    SaveEditingCheckout(checkout, editor: true, overwrite: overwrite);
                 }
                 catch (Exception exception)
                 {
@@ -282,7 +296,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (UsesPef)
                 {
-                    GetPefStore().Save(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name), process, null, saveLayout: saveLayout);
+                    GetPefStore().Save(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name), process);
                     return;
                 }
 
@@ -331,7 +345,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        internal static void SaveEditingCheckout(ProcessAuthoringDocument document, bool editor, bool overwrite, bool saveLayout = true)
+        internal static void SaveEditingCheckout(ProcessAuthoringDocument document, bool editor, bool overwrite)
         {
             if (!document.IsCurrent)
             {
@@ -392,7 +406,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     document.RebaseDirectory(newDirectory);
                 }
 
-                document.SaveContents(editor, overwrite, saveLayout);
+                document.SaveContents(editor, overwrite);
                 saved = true;
                 if (rename)
                 {
@@ -706,7 +720,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     process.Data.SetName(newName);
                     try
                     {
-                        SaveEditingCheckout(checkout, editor: true, overwrite: false, saveLayout: false);
+                        SaveEditingCheckout(checkout, editor: true, overwrite: false);
                     }
                     catch (Exception exception)
                     {
@@ -796,7 +810,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 }
 
                 process.Data.SetName(newName);
-                if (GetPefStore().Save(newDirectory, process, null, saveLayout: false) == false)
+                if (GetPefStore().Save(newDirectory, process) == false)
                 {
                     UnityEngine.Debug.LogError($"Process {oldName} was not renamed: saving it as \"{newName}\" was refused. The original name and files were restored.");
                     UndoPefRename(files, process, oldName, newDirectory, moves, filesMoved, directoryMoved, directoryMetaMoved);

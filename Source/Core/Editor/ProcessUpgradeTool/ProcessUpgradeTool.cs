@@ -109,7 +109,8 @@ namespace VRBuilder.Core.Editor.ProcessUpgradeTool
                 return;
             }
 
-            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            IProcess process = GlobalEditorHandler.GetCurrentProcess()
+                ?? ProcessAssetManager.Load(ProcessAssetUtils.GetProcessNameFromPath(RuntimeConfigurator.Instance.GetSelectedProcess()));
 
             if (process == null)
             {
