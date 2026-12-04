@@ -344,7 +344,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
                 GlobalEditorHandler.SetCurrentChapter(chapter);
 
-                if (chapter.ChapterMetadata.ViewTransform != null)
+                if (chapter?.ChapterMetadata.ViewTransform != null)
                 {
                     viewTransform.position = chapter.ChapterMetadata.ViewTransform.Position;
                     viewTransform.scale = chapter.ChapterMetadata.ViewTransform.Scale;
@@ -366,6 +366,12 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
             nodes.ForEach(RemoveElement);
             edges.ForEach(RemoveElement);
+
+            if (chapter == null)
+            {
+                entryNode = null;
+                return;
+            }
 
             entryNode = new EntryPointNode { Position = Vector2.zero };
             AddElement(entryNode);
@@ -650,6 +656,34 @@ namespace VRBuilder.Core.Editor.UI.GraphView
                     Rect rect = node.GetPosition();
                     rect.position = node.Position;
                     node.SetPosition(rect);
+                }
+            }
+        }
+
+        internal void RefreshChapterStructure(IChapter chapter)
+        {
+            IStep inspectedStep = GlobalEditorHandler.GetCurrentStep();
+            HashSet<Guid> selectedSteps = selection.OfType<ProcessGraphNode>()
+                .Where(node => node.EntryPoint != null)
+                .Select(node => node.EntryPoint.Id)
+                .ToHashSet();
+            bool keepSelection = ReferenceEquals(chapter, currentChapter);
+            ClearSelection();
+            SetChapter(chapter);
+
+            if (inspectedStep != null && (chapter == null || !chapter.Data.Steps.Contains(inspectedStep)))
+            {
+                GlobalEditorHandler.ChangeCurrentStep(null);
+            }
+
+            if (keepSelection)
+            {
+                foreach (ProcessGraphNode node in nodes.OfType<ProcessGraphNode>())
+                {
+                    if (node.EntryPoint != null && selectedSteps.Contains(node.EntryPoint.Id))
+                    {
+                        AddToSelection(node);
+                    }
                 }
             }
         }

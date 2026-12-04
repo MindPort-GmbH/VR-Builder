@@ -15,16 +15,28 @@ namespace VRBuilder.Core.Editor.Authoring
         /// Both callbacks must retain the original native objects and their identifiers.
         /// </summary>
         public ProcessAuthoringOperation(string description, Action apply, Action undo)
+            : this(description, apply, undo, null)
+        {
+        }
+
+        /// <summary>
+        /// Creates a model operation that refreshes the graph containing the affected entity after commit.
+        /// Supply the containing chapter for edits that detach or replace the affected entity.
+        /// </summary>
+        public ProcessAuthoringOperation(string description, Action apply, Action undo, IEntity graphScope)
         {
             Description = description ?? throw new ArgumentNullException(nameof(description));
             this.apply = apply ?? throw new ArgumentNullException(nameof(apply));
             this.undo = undo ?? throw new ArgumentNullException(nameof(undo));
+            GraphScope = graphScope;
         }
 
         /// <summary>The operation's readable description.</summary>
         public string Description { get; }
 
         internal bool IsSceneOperation { get; private set; }
+
+        internal IEntity GraphScope { get; }
 
         /// <summary>
         /// Creates a scene operation whose callback records every mutation through Unity Undo.
@@ -51,7 +63,7 @@ namespace VRBuilder.Core.Editor.Authoring
             }
 
             return IsSceneOperation ? Scene(Description, ApplyWithIndex) :
-                new ProcessAuthoringOperation(Description, ApplyWithIndex, Undo);
+                new ProcessAuthoringOperation(Description, ApplyWithIndex, Undo, GraphScope);
         }
 
         internal void Apply() => apply();

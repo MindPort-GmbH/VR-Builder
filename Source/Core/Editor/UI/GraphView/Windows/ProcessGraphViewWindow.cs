@@ -282,6 +282,63 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             }
         }
 
+        internal static void RefreshAuthoringStructure(IReadOnlyCollection<IEntity> scopes)
+        {
+            foreach (ProcessGraphViewWindow window in Resources.FindObjectsOfTypeAll<ProcessGraphViewWindow>())
+            {
+                IProcess process = window.currentProcess;
+                if (process == null || window.graphView == null || !scopes.Any(scope => IsWithin(scope, process)))
+                {
+                    continue;
+                }
+
+                IChapter current = window.currentChapter;
+                if (!IsWithin(current, process))
+                {
+                    window.currentChapter = process.Data.FirstChapter;
+                    window.chapterMenu.SynchronizeChapterSelection(window.currentChapter);
+                    window.SetupChapterHierarchy(window.currentChapter);
+                    window.graphView.RefreshChapterStructure(window.currentChapter);
+                }
+                else
+                {
+                    window.chapterMenu.SynchronizeChapterSelection(current);
+                    if (scopes.Any(scope => FindContainingChapter(scope) == current))
+                    {
+                        window.graphView.RefreshChapterStructure(current);
+                    }
+                }
+
+                window.Repaint();
+            }
+        }
+
+        private static bool IsWithin(IEntity entity, IEntity ancestor)
+        {
+            for (IEntity current = entity; current != null; current = current.Parent)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static IChapter FindContainingChapter(IEntity entity)
+        {
+            for (IEntity current = entity; current != null; current = current.Parent)
+            {
+                if (current is IChapter chapter)
+                {
+                    return chapter;
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>Opens the current process editor and navigates to a live step without reloading its process.</summary>
         internal static void NavigateToStep(IProcess process, IStep step)
         {
@@ -338,6 +395,13 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
 
         private void SetupChapterHierarchy(IChapter chapter)
         {
+            if (chapter == null)
+            {
+                chapterHierarchy.contentContainer.Clear();
+                chapterHierarchy.visible = false;
+                return;
+            }
+
             bool isRoot = GlobalEditorHandler.GetCurrentProcess().Data.Chapters.Contains(chapter);
             if (GlobalEditorHandler.GetCurrentProcess().Data.Chapters.Contains(chapter))
             {

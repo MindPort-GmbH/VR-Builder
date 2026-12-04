@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using VRBuilder.Core.Editor.UI.GraphView.Windows;
 
 namespace VRBuilder.Core.Editor.Authoring
 {
@@ -136,17 +137,28 @@ namespace VRBuilder.Core.Editor.Authoring
                 Undo.IncrementCurrentGroup();
                 executing = false;
             }
+
+            RefreshGraphs(requested);
         }
 
         private static void HandleUndoRedo()
         {
+            if (executing)
+            {
+                return;
+            }
+
             // Unity restores scene objects first. Replay only model deltas after that restoration.
+            var replayed = new List<ProcessAuthoringOperation>();
             for (int index = entries.Count - 1; index >= 0; index--)
             {
                 Entry entry = entries[index];
                 if (entry.State != null && entry.Applied && !entry.State.Applied)
                 {
-                    Replay(entry, false);
+                    if (Replay(entry, false))
+                    {
+                        replayed.AddRange(entry.Operations);
+                    }
                 }
             }
 
@@ -154,12 +166,36 @@ namespace VRBuilder.Core.Editor.Authoring
             {
                 if (entry.State != null && !entry.Applied && entry.State.Applied)
                 {
-                    Replay(entry, true);
+                    if (Replay(entry, true))
+                    {
+                        replayed.AddRange(entry.Operations);
+                    }
                 }
+            }
+
+            RefreshGraphs(replayed);
+        }
+
+        private static void RefreshGraphs(IEnumerable<ProcessAuthoringOperation> operations)
+        {
+            IEntity[] scopes = operations.Select(operation => operation.GraphScope).Where(scope => scope != null).Distinct().ToArray();
+            if (scopes.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                ProcessGraphViewWindow.RefreshAuthoringStructure(scopes);
+            }
+            catch (Exception exception)
+            {
+                // A view error cannot roll back an edit that has already committed.
+                UnityEngine.Debug.LogException(exception);
             }
         }
 
-        private static void Replay(Entry entry, bool apply)
+        private static bool Replay(Entry entry, bool apply)
         {
             executing = true;
             try
@@ -179,10 +215,12 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 entry.Applied = apply;
+                return true;
             }
             catch (Exception exception)
             {
                 UnityEngine.Debug.LogError("Process authoring Undo/Redo failed. Inspect the process before saving. " + exception);
+                return false;
             }
             finally
             {

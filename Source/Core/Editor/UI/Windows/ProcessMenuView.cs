@@ -104,7 +104,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
         {
             get
             {
-                return Process.Data.Chapters[activeChapter];
+                return Process?.Data.Chapters.ElementAtOrDefault(activeChapter);
             }
         }
         #endregion
