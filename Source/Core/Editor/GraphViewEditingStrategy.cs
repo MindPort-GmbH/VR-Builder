@@ -48,7 +48,7 @@ namespace VRBuilder.Core.Editor
             }
             else
             {
-                HandleCurrentStepChanged(processWindow.GetChapter().ChapterMetadata.LastSelectedStep);
+                HandleCurrentStepChanged(processWindow.GetChapter()?.ChapterMetadata.LastSelectedStep);
             }
         }
 

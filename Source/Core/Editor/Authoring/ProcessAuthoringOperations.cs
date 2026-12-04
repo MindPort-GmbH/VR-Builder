@@ -59,7 +59,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 throw new ArgumentException("Only a process, chapter or step can be renamed.", nameof(entity));
             }
 
-            return Operation("Rename process element", edit => Change(edit, () => data.Name, data.SetName, name));
+            return Operation("Rename process element", edit => Change(edit, () => data.Name, data.SetName, name), entity);
         }
 
         /// <summary>Sets the step description stored by PEF.</summary>
@@ -88,7 +88,7 @@ namespace VRBuilder.Core.Editor.Authoring
         public static ProcessAuthoringOperation MoveChapter(IProcess process, IChapter chapter, int index)
         {
             Require(process, nameof(process));
-            return Move(() => process.Data.Chapters, chapter, index, "Move chapter");
+            return Move(process, () => process.Data.Chapters, chapter, index, "Move chapter");
         }
 
         /// <summary>Inserts a step into a chapter. An index of -1 appends it.</summary>
@@ -145,7 +145,7 @@ namespace VRBuilder.Core.Editor.Authoring
         public static ProcessAuthoringOperation MoveStep(IChapter chapter, IStep step, int index)
         {
             Require(chapter, nameof(chapter));
-            return Move(() => chapter.Data.Steps, step, index, "Move step");
+            return Move(chapter, () => chapter.Data.Steps, step, index, "Move step");
         }
 
         /// <summary>
@@ -211,7 +211,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 Change(edit, () => chapter.Data.FirstStep, value => chapter.Data.FirstStep = value, step);
-            });
+            }, chapter);
         }
 
         /// <summary>Inserts a supported behavior into a step. An index of -1 appends it.</summary>
@@ -270,7 +270,7 @@ namespace VRBuilder.Core.Editor.Authoring
                     Attach(edit, behavior, chapter);
                     Change(edit, () => behavior.Data.Chapter, value => behavior.Data.Chapter = value, chapter);
                 }
-            });
+            }, behavior);
         }
 
         /// <summary>Inserts a nested chapter into a parallel chapter behavior with the requested optionality.</summary>
@@ -293,7 +293,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 List<SubChapter> chapters = behavior.Data.SubChapters;
                 SubChapter item = FindNestedChapter(chapters, chapter);
                 RemoveChild(edit, behavior, chapters, item, chapter);
-            });
+            }, behavior);
         }
 
         /// <summary>Moves a nested chapter to its final zero-based position.</summary>
@@ -306,7 +306,7 @@ namespace VRBuilder.Core.Editor.Authoring
             {
                 List<SubChapter> chapters = behavior.Data.SubChapters;
                 MoveItem(edit, chapters, FindNestedChapter(chapters, chapter), index);
-            });
+            }, behavior);
         }
 
         /// <summary>Changes whether an existing parallel chapter can be skipped.</summary>
@@ -318,7 +318,7 @@ namespace VRBuilder.Core.Editor.Authoring
             {
                 SubChapter item = FindNestedChapter(behavior.Data.SubChapters, chapter);
                 Change(edit, () => item.IsOptional, value => item.IsOptional = value, isOptional);
-            });
+            }, behavior);
         }
 
         /// <summary>Inserts a transition into a step. An index of -1 appends it.</summary>
@@ -370,7 +370,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 SetTarget(edit, transition.Data.TargetStepReference, target);
-            });
+            }, chapter);
         }
 
         /// <summary>Sets a native type's parameter using the same case-sensitive name and type as PEF.</summary>
@@ -407,7 +407,7 @@ namespace VRBuilder.Core.Editor.Authoring
                     }
 
                     SetTarget(edit, jump.Data.ChapterReference, chapter);
-                });
+                }, jump);
             }
 
             if (!parameter.CanSet || typeof(IEntity).IsAssignableFrom(parameter.ValueType) ||
@@ -457,7 +457,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 IEntity child = entity == null ? (IEntity)item : entity(item);
                 Attach(edit, owner, child, scope);
                 InsertItem(edit, list, position, item);
-            });
+            }, scope ?? owner);
         }
 
         private static ProcessAuthoringOperation Remove<T>(IEntity owner, Func<IList<T>> items, T child, string description,
@@ -465,7 +465,7 @@ namespace VRBuilder.Core.Editor.Authoring
         {
             Require(owner, nameof(owner));
             Require(child, nameof(child));
-            return Operation(description, edit => RemoveChild(edit, owner, items(), child, child, beforeRemove, scope));
+            return Operation(description, edit => RemoveChild(edit, owner, items(), child, child, beforeRemove, scope), scope ?? owner);
         }
 
         private static void RemoveChild<T>(Edit edit, IEntity owner, IList<T> list, T item, IEntity child,
@@ -479,11 +479,11 @@ namespace VRBuilder.Core.Editor.Authoring
             Change(edit, () => child.Parent, value => child.Parent = value, null);
         }
 
-        private static ProcessAuthoringOperation Move<T>(Func<IList<T>> items, T child, int index, string description) where T : class
+        private static ProcessAuthoringOperation Move<T>(IEntity owner, Func<IList<T>> items, T child, int index, string description) where T : class
         {
             Require(child, nameof(child));
             RequireIndex(index, false);
-            return Operation(description, edit => MoveItem(edit, items(), child, index));
+            return Operation(description, edit => MoveItem(edit, items(), child, index), owner);
         }
 
         private static void MoveItem<T>(Edit edit, IList<T> list, T child, int index) where T : class
@@ -778,7 +778,7 @@ namespace VRBuilder.Core.Editor.Authoring
             edit.Record(() => set(value), () => set(previous));
         }
 
-        private static ProcessAuthoringOperation Operation(string description, Action<Edit> apply)
+        private static ProcessAuthoringOperation Operation(string description, Action<Edit> apply, IEntity graphScope = null)
         {
             var applications = new Stack<Edit>();
             return new ProcessAuthoringOperation(description, () =>
@@ -786,7 +786,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 var edit = new Edit();
                 applications.Push(edit);
                 apply(edit);
-            }, () => applications.Pop().Undo());
+            }, () => applications.Pop().Undo(), graphScope);
         }
 
         private static IData Data(IEntity entity) => (entity as IDataOwner)?.Data;
