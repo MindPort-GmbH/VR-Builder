@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
 namespace VRBuilder.Core.Editor.Setup
@@ -31,6 +32,11 @@ namespace VRBuilder.Core.Editor.Setup
         /// The priority is considered from lowest to highest.
         /// </summary>
         public virtual int Priority { get; } = 0;
+
+        /// <summary>Checks project prerequisites before any setup action runs.</summary>
+        public virtual void Validate(ISceneSetupConfiguration configuration)
+        {
+        }
 
         /// <summary>
         /// Setup the scene with necessary objects and/or logic.
@@ -78,7 +84,7 @@ namespace VRBuilder.Core.Editor.Setup
                 
                 if (current == null)
                 {
-                    levelObject = GameObject.Find(levelName) ?? new GameObject(levelName);
+                    levelObject = FindSceneObject(levelName) ?? new GameObject(levelName);
                 }
                 else
                 {
@@ -123,7 +129,8 @@ namespace VRBuilder.Core.Editor.Setup
                 }
             }
 
-            return AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            return AssetDatabase.LoadAssetAtPath<GameObject>(assetPath)
+                ?? throw new FileNotFoundException($"Could not load prefab '{assetPath}'.");
         }
 
         /// <summary>
@@ -131,7 +138,15 @@ namespace VRBuilder.Core.Editor.Setup
         /// </summary>
         protected bool IsPrefabMissingInScene(string prefabName)
         {
-            return GameObject.Find(prefabName) == null;
+            return FindSceneObject(prefabName) == null;
+        }
+
+        /// <summary>Finds an active object by name in the active scene.</summary>
+        protected static GameObject FindSceneObject(string name)
+        {
+            return SceneManager.GetActiveScene().GetRootGameObjects()
+                .SelectMany(root => root.GetComponentsInChildren<Transform>())
+                .FirstOrDefault(transform => transform.gameObject.activeInHierarchy && transform.name == name)?.gameObject;
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using VRBuilder.Core.Configuration;
 using VRBuilder.Core.Editor.Setup;
 using VRBuilder.Core.Setup;
@@ -21,25 +22,24 @@ namespace VRBuilder.BasicInteraction.Editor.Setup
         public override string Key { get; } = "InteractionFrameworkSetup";
 
         /// <inheritdoc/>
+        public override void Validate(ISceneSetupConfiguration configuration)
+        {
+            FindPrefab(GetRigPath(configuration));
+        }
+
+        /// <inheritdoc/>
         public override void Setup(ISceneSetupConfiguration configuration)
         {
-            RemoveMainCamera();
-
-            IEnumerable<Type> interactionComponents = ReflectionUtils.GetConcreteImplementationsOf<IInteractionComponentConfiguration>();
-
-            if (interactionComponents.Count() == 0)
+            Camera oldCamera = FindSceneCamera();
+            GameObject rig = SetupPrefab(GetRigPath(configuration), configuration.ParentObjectsHierarchy);
+            if (oldCamera != null && oldCamera.gameObject != rig && oldCamera.gameObject.name != "USER_DUMMY")
             {
-                Debug.LogError("No interaction component is enabled in the project, therefore no user rig has been placed in the scene. You can enable the default interaction component in the Project Settings.");
+                UnityEngine.Object.DestroyImmediate(oldCamera.gameObject);
+            }
+            if (rig == null)
+            {
                 return;
             }
-
-            if (interactionComponents.Count() > 1)
-            {
-                Debug.LogWarning("Multiple interaction components are enabled in the project. Unable to choose a default rig. Please ensure this is intended and verify the correct user rig has been placed in the scene.");
-            }
-
-            IInteractionComponentConfiguration interactionConfiguration = ReflectionUtils.CreateInstanceOfType(interactionComponents.First()) as IInteractionComponentConfiguration;
-            GameObject rig = SetupPrefab(interactionConfiguration.GetRigResourcesPath(GetCustomSettings(configuration)), configuration.ParentObjectsHierarchy);
 
             foreach (ILayerConfigurator layerConfigurator in rig.GetComponentsInChildren<ILayerConfigurator>())
             {
@@ -54,15 +54,28 @@ namespace VRBuilder.BasicInteraction.Editor.Setup
             }
         }
 
-        /// <summary>
-        /// Removes current MainCamera.
-        /// </summary>
-        private void RemoveMainCamera()
+        private static Camera FindSceneCamera()
         {
-            if (Camera.main != null && Camera.main.transform.parent == null && Camera.main.gameObject.name != "USER_DUMMY")
+            Scene scene = SceneManager.GetActiveScene();
+            return scene.GetRootGameObjects()
+                .Select(root => root.GetComponent<Camera>())
+                .FirstOrDefault(component => component != null && component.isActiveAndEnabled && component.CompareTag("MainCamera"));
+        }
+
+        private static string GetRigPath(ISceneSetupConfiguration configuration)
+        {
+            Type[] interactionComponents = ReflectionUtils.GetConcreteImplementationsOf<IInteractionComponentConfiguration>().ToArray();
+            if (interactionComponents.Length == 0)
             {
-                UnityEngine.Object.DestroyImmediate(Camera.main.gameObject);
+                throw new InvalidOperationException("No interaction component is enabled. Enable the default component in Project Settings.");
             }
+            if (interactionComponents.Length > 1)
+            {
+                Debug.LogWarning("Multiple interaction components are enabled. Verify that the correct user rig has been placed in the scene.");
+            }
+
+            var interactionConfiguration = (IInteractionComponentConfiguration)ReflectionUtils.CreateInstanceOfType(interactionComponents[0]);
+            return interactionConfiguration.GetRigResourcesPath(GetCustomSettings(configuration));
         }
 
         /// <summary>

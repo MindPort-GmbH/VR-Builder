@@ -3,27 +3,20 @@
 // Modifications copyright (c) 2021-2026 MindPort GmbH
 
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.Setup;
-using VRBuilder.Core.Utils;
+using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor.UI.Wizard
 {
-    /// <summary>
-    /// Wizard page which handles the process scene setup.
-    /// </summary>
+    /// <summary>Wizard page which handles the process scene setup.</summary>
     internal class ProcessSceneSetupPage : WizardPage
     {
         private const int MaxProcessNameLength = 40;
-        private const int MinHeightOfInfoText = 30;
-
-        public static ISceneSetupConfiguration Configuration { get; set; }
-
-        [SerializeField]
-        private bool useCurrentScene = false;
 
         [SerializeField]
         private bool createNewScene = true;
@@ -38,200 +31,214 @@ namespace VRBuilder.Core.Editor.UI.Wizard
         private string processName = "My VR Process";
 
         [SerializeField]
-        private string lastCreatedProcess = null;
-
-        [SerializeField]
-        private int selectedIndex = 0;
+        private int selectedIndex;
 
         private readonly ISceneSetupConfiguration[] configurations;
-
-        private readonly GUIContent infoContent;
-        private readonly GUIContent warningContent;
+        private readonly Dictionary<string, bool> optionValues = new Dictionary<string, bool>();
+        private readonly Dictionary<string, SceneSetupOptionInfo> optionDetails = new Dictionary<string, SceneSetupOptionInfo>();
+        private const string WizardRequestKey = "VRBuilder.SceneSetup.WizardRequest";
+        private const string WizardProcessKey = "VRBuilder.SceneSetup.WizardProcess";
 
         public ProcessSceneSetupPage() : base("Setup Process")
         {
-            infoContent = EditorGUIUtility.IconContent("console.infoicon.inactive.sml");
-            warningContent = EditorGUIUtility.IconContent("console.warnicon.sml");
+            configurations = SceneSetupService.GetConfigurations();
+        }
 
-            configurations = ReflectionUtils.GetConcreteImplementationsOf<ISceneSetupConfiguration>()
-                .Select(type => ReflectionUtils.CreateInstanceOfType(type))
-                .Cast<ISceneSetupConfiguration>()
-                .OrderBy(config => config.Priority)
-                .ToArray();
+        [InitializeOnLoadMethod]
+        private static void ResumeWizard()
+        {
+            if (SessionState.GetString(WizardRequestKey, string.Empty).Length != 0)
+            {
+                EditorApplication.update += CheckWizardResult;
+            }
         }
 
         /// <inheritdoc />
         public override void Draw(Rect window)
         {
             GUILayout.BeginArea(window);
-
             GUILayout.Label("Setup Process", BuilderEditorStyles.Title);
 
             createNewProcess = GUILayout.Toggle(createNewProcess, "Create a new process", BuilderEditorStyles.Toggle);
             setupScene = GUILayout.Toggle(setupScene, "Setup the scene for VR Builder", BuilderEditorStyles.Toggle);
+            CanProceed = createNewProcess || setupScene;
 
             if (createNewProcess && !setupScene)
             {
-                EditorGUILayout.HelpBox("The new process will not work unless the scene is set up for VR Builder. Proceed only if you mean to add a new process " +
-                    "to an already configured scene.", MessageType.Warning);
+                EditorGUILayout.HelpBox("The new process will not work until the scene is set up for VR Builder.", MessageType.Warning);
             }
 
             GUILayout.Space(16);
-
-            if (createNewProcess)
+            if (createNewProcess || setupScene)
             {
-                GUILayout.Label("Name of your VR Process", BuilderEditorStyles.Header);
-                processName = BuilderGUILayout.DrawTextField(processName, MaxProcessNameLength, GUILayout.Width(window.width * 0.7f));
-                GUI.enabled = true;
-
-                if (ProcessAssetUtils.CanCreate(processName, out string errorMessage) == false && lastCreatedProcess != processName)
-                {
-                    GUIContent processWarningContent = warningContent;
-                    processWarningContent.text = errorMessage;
-
-                    GUILayout.Label(processWarningContent, BuilderEditorStyles.Label, GUILayout.MinHeight(MinHeightOfInfoText));
-
-                    CanProceed = false;
-                }
-                else
-                {
-                    GUILayout.Space(MinHeightOfInfoText + BuilderEditorStyles.BaseIndent);
-                    CanProceed = true;
-                }
-
                 GUILayout.BeginHorizontal();
                 GUILayout.Space(BuilderEditorStyles.Indent);
                 GUILayout.BeginVertical();
-                bool isCreateNewScene = GUILayout.Toggle(createNewScene, "Create a new scene", BuilderEditorStyles.RadioButton);
-                if (createNewScene == false && isCreateNewScene)
+                if (GUILayout.Toggle(createNewScene, "Create a new scene", BuilderEditorStyles.RadioButton))
                 {
                     createNewScene = true;
-                    useCurrentScene = false;
                 }
-
-                bool isUseCurrentScene = GUILayout.Toggle(useCurrentScene, "Take my current scene", BuilderEditorStyles.RadioButton);
-                if (useCurrentScene == false && isUseCurrentScene)
+                if (GUILayout.Toggle(!createNewScene, "Take my current scene", BuilderEditorStyles.RadioButton))
                 {
-                    useCurrentScene = true;
                     createNewScene = false;
                 }
                 GUILayout.EndVertical();
                 GUILayout.EndHorizontal();
 
-                if (createNewScene)
+                if (createNewProcess || createNewScene)
                 {
-                    GUIContent helpContent;
-                    string sceneInfoText = "Scene will have the same name as the process.";
-                    if (SceneSetupUtils.SceneExists(processName))
+                    GUILayout.Label(createNewProcess ? "Name of your VR Process" : "Name of the new scene", BuilderEditorStyles.Header);
+                    processName = BuilderGUILayout.DrawTextField(processName, MaxProcessNameLength, GUILayout.Width(window.width * 0.7f));
+                    string error = PefProcessFileNames.ProcessNameRefusal(processName);
+                    if (error == null && createNewProcess && !ProcessAssetUtils.CanCreate(processName, out string processError))
                     {
-                        sceneInfoText += " Scene already exists";
+                        error = processError;
+                    }
+                    if (error == null && createNewScene && File.Exists(SceneSetupUtils.GetScenePath(processName)))
+                    {
+                        error = "A scene with that name already exists.";
+                    }
+                    if (error != null)
+                    {
+                        EditorGUILayout.HelpBox(error, MessageType.Warning);
                         CanProceed = false;
-                        helpContent = warningContent;
                     }
-                    else
-                    {
-                        helpContent = infoContent;
-                    }
-
-                    helpContent.text = sceneInfoText;
-                    GUILayout.BeginHorizontal();
-                    {
-                        GUILayout.Space(BuilderEditorStyles.Indent);
-                        EditorGUILayout.LabelField(helpContent, BuilderEditorStyles.Label, GUILayout.MinHeight(MinHeightOfInfoText));
-                    }
-                    GUILayout.EndHorizontal();
                 }
-
-                GUILayout.Space(16);
             }
 
-            CanProceed |= createNewProcess == false;
+            GUILayout.Space(16);
 
-            if (setupScene)
+            if (setupScene && configurations.Length == 0)
+            {
+                EditorGUILayout.HelpBox("No scene configuration is available in this project.", MessageType.Warning);
+                CanProceed = false;
+            }
+            else if (setupScene)
             {
                 GUILayout.Label("Select a scene configuration", BuilderEditorStyles.Header);
-
-                selectedIndex = EditorGUILayout.Popup(selectedIndex, configurations.Select(config => config.Name).ToArray(), GUILayout.Width(200));
-
+                int selection = EditorGUILayout.Popup(selectedIndex, configurations.Select(config => config.Name).ToArray(), GUILayout.Width(200));
+                if (selection != selectedIndex)
+                {
+                    selectedIndex = selection;
+                    optionValues.Clear();
+                    optionDetails.Clear();
+                }
                 EditorGUILayout.HelpBox(configurations[selectedIndex].Description, MessageType.Info);
+                DrawParameters(configurations[selectedIndex].CustomSettings);
             }
 
-            DrawParameters(configurations[selectedIndex].CustomSettings);
-
             BuilderGUILayout.DrawLink("We provide multi-user support to our Enterprise license users. Discover more here!", "https://www.mindport.co/vr-builder/pricing?utm_source=unity_wizard&utm_medium=referral&utm_campaign=from_unity&utm_id=from_unity", BuilderEditorStyles.IndentLarge);
-
             GUILayout.EndArea();
         }
 
         /// <inheritdoc />
         public override void Apply()
         {
-            if (processName == lastCreatedProcess)
+            var options = setupScene ? new Dictionary<string, bool>(optionValues) : null;
+            var request = new SceneSetupRequest
             {
-                return;
-            }
+                CreateProcess = createNewProcess,
+                SetupScene = setupScene,
+                ProcessName = processName,
+                Target = createNewScene ? SceneSetupTarget.NewScene : SceneSetupTarget.CurrentScene,
+                ConfigurationId = configurations.Length == 0 ? null : configurations[selectedIndex].GetType().FullName,
+                UseHandTracking = TakeOption(options, SceneSetupService.HandTrackingKey),
+                UseSpatialKeyboard = TakeOption(options, SceneSetupService.SpatialKeyboardKey),
+            };
 
-            // Delay call to avoid Assertion failed on expression: 'GetApplication().MayUpdate()'
+            // Scene switching is unsafe while the wizard's OnGUI call is still running.
             EditorApplication.delayCall += () =>
             {
-                if (createNewProcess && useCurrentScene == false)
+                SceneSetupResult result = SceneSetupService.Run(request, options);
+                if (result.Pending)
                 {
-                    SceneSetupUtils.CreateNewScene(processName, templatePath: configurations[selectedIndex].SceneTemplatePath);
+                    SessionState.SetString(WizardRequestKey, result.RequestId);
+                    SessionState.SetString(WizardProcessKey, request.CreateProcess ? request.ProcessName : string.Empty);
+                    ResumeWizard();
+                    return;
                 }
-
-                if (setupScene)
-                {
-                    ProcessSceneSetup.Run(configurations[selectedIndex]);
-                }
-
-                if (createNewProcess)
-                {
-                    SceneSetupUtils.SetupProcess(processName);
-                }
-
-                lastCreatedProcess = processName;
-                EditorWindow.FocusWindowIfItsOpen<WizardWindow>();
+                HandleResult(result, request.CreateProcess ? request.ProcessName : null);
             };
         }
 
-        public static void DrawParameters(Dictionary<string, SceneSetupParameter> customSettings)
+        private void DrawParameters(Dictionary<string, SceneSetupParameter> customSettings)
         {
             if (customSettings == null || customSettings.Count == 0)
             {
                 return;
             }
-            else
+
+            GUILayout.Space(16);
+            GUILayout.Label("Additional Settings", BuilderEditorStyles.Header);
+            foreach (KeyValuePair<string, SceneSetupParameter> option in customSettings)
             {
-                GUILayout.Space(16);
-                GUILayout.Label("Additional Settings", BuilderEditorStyles.Header);
+                SceneSetupParameter setting = option.Value;
+                if (setting.Type != typeof(bool))
+                {
+                    EditorGUILayout.LabelField($"Unsupported type: {setting.Type.Name}");
+                    continue;
+                }
+
+                // Availability checks inspect installed package assets. Setup validates again on Finish.
+                if (!optionDetails.TryGetValue(option.Key, out SceneSetupOptionInfo details))
+                {
+                    details = SceneSetupService.DescribeOption(option.Key, setting);
+                    optionDetails.Add(option.Key, details);
+                }
+                bool selected = optionValues.TryGetValue(option.Key, out bool selection) ? selection : details.DefaultValue;
+                EditorGUI.BeginDisabledGroup(!details.Available);
+                bool next = GUILayout.Toggle(selected, new GUIContent(setting.Label, setting.Tooltip), BuilderEditorStyles.Toggle);
+                EditorGUI.EndDisabledGroup();
+                if (next != selected)
+                {
+                    setting.Value = next;
+                    optionValues[option.Key] = next;
+                }
+            }
+        }
+
+        private static bool? TakeOption(Dictionary<string, bool> options, string key)
+        {
+            if (options == null || !options.TryGetValue(key, out bool value))
+            {
+                return null;
+            }
+            options.Remove(key);
+            return value;
+        }
+
+        private static void CheckWizardResult()
+        {
+            SceneSetupResult result = SceneSetupService.GetResult(SessionState.GetString(WizardRequestKey, string.Empty));
+            if (result == null || result.Pending)
+            {
+                return;
             }
 
-            foreach (string key in customSettings.Keys)
+            EditorApplication.update -= CheckWizardResult;
+            string process = SessionState.GetString(WizardProcessKey, string.Empty);
+            SessionState.EraseString(WizardRequestKey);
+            SessionState.EraseString(WizardProcessKey);
+            HandleResult(result, process);
+        }
+
+        private static void HandleResult(SceneSetupResult result, string processName)
+        {
+            if (!result.Success)
             {
-                SceneSetupParameter setting = customSettings[key];
-
-                EditorGUI.BeginDisabledGroup(setting.IsDisabled());
-                EditorGUILayout.BeginHorizontal();
-
-                GUIContent label = new GUIContent(setting.Label, setting.Tooltip);
-
-                if (setting.Type == typeof(bool))
+                string message = $"{result.FailedStep}\n{result.Error}";
+                if (result.Changes.Length != 0)
                 {
-                    bool currentValue = (bool)customSettings[key].Value;
-                    customSettings[key].Value = GUILayout.Toggle((bool)customSettings[key].Value, label, BuilderEditorStyles.Toggle);
-
-                    if (setting.ChangedCallback != null && currentValue != (bool)customSettings[key].Value)
-                    {
-                        setting.ChangedCallback(customSettings[key].Value);
-                    }
+                    message += "\n\nChanges applied\n" + string.Join("\n", result.Changes);
                 }
-                else
-                {
-                    EditorGUILayout.LabelField($"Unsupported type: {setting.GetType().Name}");
-                }
+                EditorUtility.DisplayDialog("VR Builder Scene Setup", message, "OK");
+                return;
+            }
 
-                EditorGUILayout.EndHorizontal();
-                EditorGUI.EndDisabledGroup();
+            if (!string.IsNullOrEmpty(processName))
+            {
+                GlobalEditorHandler.SetCurrentProcess(processName);
+                GlobalEditorHandler.StartEditingProcess();
             }
         }
     }
