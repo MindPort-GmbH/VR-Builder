@@ -18,9 +18,48 @@ namespace VRBuilder.Core.Editor.Authoring
         GameObject Create(GameObject source, Transform placement, bool useGroups, out Guid[] acceptedGuids);
     }
 
+    /// <summary>Sets up a teleportation area using the installed interaction implementation.</summary>
+    public interface ITeleportationAreaAuthoring
+    {
+        /// <summary>Configures the target and returns the action performed.</summary>
+        string Setup(GameObject target, bool applyVrbDefaults);
+    }
+
     /// <summary>Scene reference edits and the inspector's automatic property setup for authoring transactions.</summary>
     public static class ProcessAuthoringSceneOperations
     {
+        /// <summary>Sets up a teleportation area in a loaded, saved scene.</summary>
+        public static object SetupTeleportationArea(GameObject target, bool applyVrbDefaults = true)
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                throw new InvalidOperationException("Teleportation area setup requires Edit Mode.");
+            }
+
+            if (target == null || !target.scene.isLoaded || !target.scene.path.StartsWith("Assets/", StringComparison.Ordinal)
+                || !AssetDatabase.LoadAssetAtPath<SceneAsset>(target.scene.path) || PrefabStageUtility.GetPrefabStage(target) != null)
+            {
+                throw new ArgumentException("targetId must identify an object in a loaded, saved scene.");
+            }
+
+            Type[] implementations = TypeCache.GetTypesDerivedFrom<ITeleportationAreaAuthoring>()
+                .Where(type => !type.IsAbstract).ToArray();
+            if (implementations.Length != 1)
+            {
+                throw new InvalidOperationException("Teleportation area setup requires exactly one installed VR Builder interaction implementation.");
+            }
+
+            var authoring = (ITeleportationAreaAuthoring)Activator.CreateInstance(implementations[0]);
+            string action = authoring.Setup(target, applyVrbDefaults);
+            return new
+            {
+                targetId = GlobalObjectId.GetGlobalObjectIdSlow(target).ToString(),
+                scenePath = target.scene.path,
+                action,
+                applyVrbDefaults,
+            };
+        }
+
         /// <summary>Creates a zone in a loaded scene and returns its bindable VR Builder GUID.</summary>
         public static object CreateSnapZone(GameObject source, GameObject placement, string mode)
         {
