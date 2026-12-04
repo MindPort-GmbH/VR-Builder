@@ -77,7 +77,7 @@ namespace VRBuilder.Core.Editor.Authoring
         /// <summary>An opaque revision of this checkout's live graph layout.</summary>
         public string LayoutRevision => checkoutId.ToString("N") + "." + ProcessAuthoringModel.LayoutRevision(Process);
 
-        internal Vector2Int? SavedCell(Guid stepId) => store.SavedCell(Process, stepId);
+        internal Vector2? SavedPosition(Guid stepId) => store.SavedPosition(Process, stepId);
 
         /// <summary>Creates a process in memory. Call Save explicitly to persist it.</summary>
         public static ProcessAuthoringDocument Create(string directory, string name, IPefFileSystem files = null)
