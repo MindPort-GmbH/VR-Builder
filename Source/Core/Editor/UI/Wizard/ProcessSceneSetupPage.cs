@@ -35,13 +35,18 @@ namespace VRBuilder.Core.Editor.UI.Wizard
 
         private readonly ISceneSetupConfiguration[] configurations;
         private readonly Dictionary<string, bool> optionValues = new Dictionary<string, bool>();
-        private readonly Dictionary<string, SceneSetupOptionInfo> optionDetails = new Dictionary<string, SceneSetupOptionInfo>();
+        private readonly Dictionary<string, SceneSetupOptionInfo>[] optionDetails;
         private const string WizardRequestKey = "VRBuilder.SceneSetup.WizardRequest";
         private const string WizardProcessKey = "VRBuilder.SceneSetup.WizardProcess";
 
         public ProcessSceneSetupPage() : base("Setup Process")
         {
             configurations = SceneSetupService.GetConfigurations();
+            // Asset lookups must finish before the modal wizard enters its IMGUI event loop.
+            optionDetails = configurations.Select(configuration => configuration.CustomSettings?
+                .Where(option => option.Value.Type == typeof(bool))
+                .ToDictionary(option => option.Key, option => SceneSetupService.DescribeOption(option.Key, option.Value)))
+                .ToArray();
         }
 
         [InitializeOnLoadMethod]
@@ -121,7 +126,6 @@ namespace VRBuilder.Core.Editor.UI.Wizard
                 {
                     selectedIndex = selection;
                     optionValues.Clear();
-                    optionDetails.Clear();
                 }
                 EditorGUILayout.HelpBox(configurations[selectedIndex].Description, MessageType.Info);
                 DrawParameters(configurations[selectedIndex].CustomSettings);
@@ -179,12 +183,7 @@ namespace VRBuilder.Core.Editor.UI.Wizard
                     continue;
                 }
 
-                // Availability checks inspect installed package assets. Setup validates again on Finish.
-                if (!optionDetails.TryGetValue(option.Key, out SceneSetupOptionInfo details))
-                {
-                    details = SceneSetupService.DescribeOption(option.Key, setting);
-                    optionDetails.Add(option.Key, details);
-                }
+                SceneSetupOptionInfo details = optionDetails[selectedIndex][option.Key];
                 bool selected = optionValues.TryGetValue(option.Key, out bool selection) ? selection : details.DefaultValue;
                 EditorGUI.BeginDisabledGroup(!details.Available);
                 bool next = GUILayout.Toggle(selected, new GUIContent(setting.Label, setting.Tooltip), BuilderEditorStyles.Toggle);
