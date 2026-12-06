@@ -185,17 +185,18 @@ namespace VRBuilder.XRInteraction.Editor.UI.Inspector
 
         private static void CopyPreview(GameObject source, GameObject preview)
         {
-            Mesh mesh = source.GetComponent<SkinnedMeshRenderer>()?.sharedMesh;
-            if (mesh == null && source.GetComponent<MeshRenderer>() != null)
+            Mesh mesh = source.TryGetComponent(out SkinnedMeshRenderer skinnedRenderer) ? skinnedRenderer.sharedMesh : null;
+            bool hasMeshRenderer = source.TryGetComponent<MeshRenderer>(out _);
+            if (mesh == null && hasMeshRenderer && source.TryGetComponent(out MeshFilter meshFilter))
             {
-                mesh = source.GetComponent<MeshFilter>()?.sharedMesh;
+                mesh = meshFilter.sharedMesh;
             }
 
             if (mesh != null)
             {
                 preview.AddComponent<MeshFilter>().sharedMesh = mesh;
                 preview.AddComponent<MeshRenderer>();
-                if (!mesh.isReadable && source.GetComponent<MeshRenderer>() != null)
+                if (!mesh.isReadable && hasMeshRenderer)
                 {
                     Debug.LogWarning($"The mesh '{mesh.name}' on '{source.name}' needs Read/Write enabled to show the snap zone highlight in builds.");
                 }
