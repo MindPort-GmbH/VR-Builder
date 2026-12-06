@@ -28,6 +28,11 @@ namespace VRBuilder.Core.Editor.UI.GraphView
         private Vector2 defaultViewTransform = new Vector2(400, 100);
         private IChapter currentChapter;
         private EntryPointNode entryNode;
+        private const float StartPanThresholdSquared = 16f;
+        private EntryPointNode startPanNode;
+        private Vector2 startPanPointer;
+        private Vector3 startPanViewPosition;
+        private bool startPanning;
         private List<IStepNodeInstantiator> instantiators = new List<IStepNodeInstantiator>();
 
         /// <summary>
@@ -58,6 +63,10 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             SetupZoom(ContentZoomer.DefaultMinScale, MaxZoomScale);
 
             this.AddManipulator(new ContentDragger());
+            RegisterCallback<MouseDownEvent>(BeginStartPan, TrickleDown.TrickleDown);
+            RegisterCallback<MouseMoveEvent>(MoveStartPan, TrickleDown.TrickleDown);
+            RegisterCallback<MouseUpEvent>(EndStartPan, TrickleDown.TrickleDown);
+            RegisterCallback<MouseCaptureOutEvent>(_ => startPanNode = null);
             this.AddManipulator(new SelectionDragger());
             this.AddManipulator(new RectangleSelector());
 
@@ -77,6 +86,82 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             };
             serializeGraphElements += OnElementsSerialized;
             unserializeAndPaste += OnElementsPasted;
+        }
+
+        private void BeginStartPan(MouseDownEvent evt)
+        {
+            if (evt.button != 0 || evt.altKey || !(evt.target is VisualElement target))
+            {
+                return;
+            }
+
+            while (target != null && target != this)
+            {
+                if (target is Port)
+                {
+                    return;
+                }
+
+                if (target is EntryPointNode start)
+                {
+                    startPanNode = start;
+                    startPanPointer = this.WorldToLocal(evt.mousePosition);
+                    startPanViewPosition = viewTransform.position;
+                    startPanning = false;
+                    this.CaptureMouse();
+                    evt.StopImmediatePropagation();
+                    return;
+                }
+
+                target = target.parent;
+            }
+        }
+
+        private void MoveStartPan(MouseMoveEvent evt)
+        {
+            if (startPanNode == null)
+            {
+                return;
+            }
+
+            Vector2 delta = this.WorldToLocal(evt.mousePosition) - startPanPointer;
+            if (startPanning || delta.sqrMagnitude >= StartPanThresholdSquared)
+            {
+                startPanning = true;
+                UpdateViewTransform(startPanViewPosition + (Vector3)delta, viewTransform.scale);
+            }
+
+            evt.StopImmediatePropagation();
+        }
+
+        private void EndStartPan(MouseUpEvent evt)
+        {
+            if (evt.button != 0 || startPanNode == null)
+            {
+                return;
+            }
+
+            EntryPointNode start = startPanNode;
+            startPanNode = null;
+            this.ReleaseMouse();
+            if (!startPanning)
+            {
+                if (!evt.actionKey)
+                {
+                    ClearSelection();
+                    AddToSelection(start);
+                }
+                else if (selection.Contains(start))
+                {
+                    RemoveFromSelection(start);
+                }
+                else
+                {
+                    AddToSelection(start);
+                }
+            }
+
+            evt.StopImmediatePropagation();
         }
 
         /// <summary>Selects and frames exactly one step after navigation.</summary>
