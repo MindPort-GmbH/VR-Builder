@@ -27,6 +27,9 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
         /// <inheritdoc/>
         public override IStep EntryPoint => null;
 
+        /// <summary>Excludes the Start node from GraphView rectangle selection.</summary>
+        public override bool Overlaps(Rect rectangle) => false;
+
         /// <inheritdoc/>
         public override Vector2 Position
         {
