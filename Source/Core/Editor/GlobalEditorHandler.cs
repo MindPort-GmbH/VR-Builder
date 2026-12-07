@@ -93,6 +93,10 @@ namespace VRBuilder.Core.Editor
             return strategy.CurrentProcess;
         }
 
+        /// <summary>Returns whether the Process Editor displays this process instance.</summary>
+        public static bool IsProcessDisplayed(IProcess process) =>
+            strategy is GraphViewEditingStrategy graph && graph.IsDisplaying(process);
+
         /// <summary>
         /// Returns the current active chapter, can be null.
         /// </summary>

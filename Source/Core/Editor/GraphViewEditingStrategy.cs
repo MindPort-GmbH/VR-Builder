@@ -24,6 +24,9 @@ namespace VRBuilder.Core.Editor
         public IChapter CurrentChapter { get; protected set; }
         public IStep CurrentStep { get; protected set; }
 
+        internal bool IsDisplaying(IProcess process) =>
+            processWindow != null && process != null && ReferenceEquals(CurrentProcess, process);
+
         /// <inheritdoc/>
         public virtual void HandleNewProcessWindow(ProcessEditorWindow window)
         {
@@ -79,6 +82,7 @@ namespace VRBuilder.Core.Editor
             if (CurrentProcess != null)
             {
                 ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.InvalidateEditingCheckout(CurrentProcess);
                 ProcessAssetManager.StopEditing(CurrentProcess);
             }
 
