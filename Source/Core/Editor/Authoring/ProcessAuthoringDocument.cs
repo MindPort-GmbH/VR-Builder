@@ -217,7 +217,19 @@ namespace VRBuilder.Core.Editor.Authoring
             }
         }
 
-        internal void Invalidate() => IsCurrent = false;
+        /// <summary>Raised after this checkout becomes unavailable to its authoring sessions.</summary>
+        public event Action<ProcessAuthoringDocument> Invalidated;
+
+        internal void Invalidate()
+        {
+            if (!IsCurrent)
+            {
+                return;
+            }
+
+            IsCurrent = false;
+            Invalidated?.Invoke(this);
+        }
 
         private void RequireCurrentCheckout()
         {
@@ -232,6 +244,27 @@ namespace VRBuilder.Core.Editor.Authoring
         {
             RequireCurrentCheckout();
             ProcessAuthoringTransaction.Execute(name, operations);
+        }
+
+        /// <summary>Applies an AI batch to the process displayed in the Process Editor.</summary>
+        public void ApplyFromAuthoringSession(string name, Func<ProcessAuthoringOperation[]> createOperations)
+        {
+            RequireEditMode();
+            RequireDisplayedCheckout();
+            ProcessAuthoringOperation[] operations = createOperations();
+            RequireDisplayedCheckout();
+            string processName = Process.Data.Name;
+            string undoName = string.IsNullOrWhiteSpace(name) ? "Author VR Builder process" : name;
+            ProcessAuthoringTransaction.Execute($"{undoName} · {processName}", operations, this);
+        }
+
+        private void RequireDisplayedCheckout()
+        {
+            RequireCurrentCheckout();
+            if (!GlobalEditorHandler.IsProcessDisplayed(Process))
+            {
+                throw new InvalidOperationException($"Process '{Process.Data.Name}' is not displayed in the Process Editor. Ask which scene to open, then display this process and retry the batch.");
+            }
         }
 
         /// <summary>

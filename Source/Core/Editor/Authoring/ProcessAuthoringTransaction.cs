@@ -23,6 +23,7 @@ namespace VRBuilder.Core.Editor.Authoring
             public TransactionState State;
             public ProcessAuthoringOperation[] Operations;
             public bool Applied;
+            public ProcessAuthoringDocument Document;
         }
 
         private static readonly List<Entry> entries = new List<Entry>();
@@ -38,6 +39,11 @@ namespace VRBuilder.Core.Editor.Authoring
         /// reverts scene records in this request, then rethrows with the failing operation's description.
         /// </summary>
         public static void Execute(string name, IEnumerable<ProcessAuthoringOperation> operations)
+        {
+            Execute(name, operations, null);
+        }
+
+        internal static void Execute(string name, IEnumerable<ProcessAuthoringOperation> operations, ProcessAuthoringDocument document)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
@@ -91,7 +97,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 state.Applied = true;
                 Undo.FlushUndoRecordObjects();
                 Undo.CollapseUndoOperations(group);
-                entries.Add(new Entry { State = state, Operations = requested, Applied = true });
+                entries.Add(new Entry { State = state, Operations = requested, Applied = true, Document = document });
             }
             catch (Exception failure)
             {
@@ -197,6 +203,15 @@ namespace VRBuilder.Core.Editor.Authoring
 
         private static bool Replay(Entry entry, bool apply)
         {
+            string action = apply ? "Redo" : "Undo";
+            if (entry.Document != null && !entry.Document.IsCurrent)
+            {
+                // Unity has already replayed the scene records. The discarded process instance is no longer editable.
+                entry.Applied = apply;
+                UnityEngine.Debug.Log($"VR Builder {action}: {entry.State.name}. The process checkout is closed, so its process changes were skipped.");
+                return false;
+            }
+
             executing = true;
             try
             {
@@ -215,6 +230,11 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 entry.Applied = apply;
+                if (entry.Document != null && !GlobalEditorHandler.IsProcessDisplayed(entry.Document.Process))
+                {
+                    UnityEngine.Debug.Log($"VR Builder {action}: {entry.State.name}");
+                }
+
                 return true;
             }
             catch (Exception exception)
