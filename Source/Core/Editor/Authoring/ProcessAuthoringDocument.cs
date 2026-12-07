@@ -32,6 +32,8 @@ namespace VRBuilder.Core.Editor.Authoring
         private bool backupFailedOnLoad;
         private bool loadedNameMismatch;
         private string savedName;
+        private IReadOnlyDictionary<string, byte[]> savedMechanics;
+        private string savedLayoutRevision;
 
         private ProcessAuthoringDocument(string directory, IPefFileSystem files, bool projectCheckout)
         {
@@ -76,6 +78,30 @@ namespace VRBuilder.Core.Editor.Authoring
 
         /// <summary>An opaque revision of this checkout's live graph layout.</summary>
         public string LayoutRevision => checkoutId.ToString("N") + "." + ProcessAuthoringModel.LayoutRevision(Process);
+
+        /// <summary>Whether the process mechanics or shared canvas layout differ from the last load or successful save.</summary>
+        public bool HasUnsavedChanges
+        {
+            get
+            {
+                try
+                {
+                    if (savedMechanics == null || LayoutRevision != savedLayoutRevision)
+                    {
+                        return true;
+                    }
+
+                    var current = CaptureMechanics();
+                    return current.Count != savedMechanics.Count ||
+                        current.Any(file => !savedMechanics.TryGetValue(file.Key, out byte[] saved) || !file.Value.SequenceEqual(saved));
+                }
+                catch (Exception)
+                {
+                    // Computing status must not turn a successful edit into a reported failure.
+                    return true;
+                }
+            }
+        }
 
         internal Vector2? SavedPosition(Guid stepId) => store.SavedPosition(Process, stepId);
 
@@ -191,6 +217,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 }
 
                 ProcessAuthoringOperations.InitializeOwnership(process);
+                RecordSavedState();
             }
         }
 
@@ -329,6 +356,29 @@ namespace VRBuilder.Core.Editor.Authoring
                 allowBackupPrompt = false;
                 stagedFiles.Discard();
             }
+
+            RecordSavedState();
+        }
+
+        private void RecordSavedState()
+        {
+            try
+            {
+                savedLayoutRevision = LayoutRevision;
+                savedMechanics = CaptureMechanics();
+            }
+            catch (Exception)
+            {
+                savedMechanics = null;
+            }
+        }
+
+        private IReadOnlyDictionary<string, byte[]> CaptureMechanics()
+        {
+            // Compare mechanics without serialization callbacks or changing the checkout's form record.
+            PefMappingExport export = PefProcessMapper.ToDocument(Process, ProcessSerializerV5.GetDefaultRegistry(),
+                serializer.ResourceLocator, serializer.FormRecordOf(Process)?.Clone());
+            return PefProcessWriter.Write(export.Document, export.Form, Process.Data.Name + MechanicsFileSuffix).Files;
         }
 
         internal void RebaseDirectory(string directory)
