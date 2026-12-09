@@ -23,6 +23,8 @@ namespace VRBuilder.Core.Editor.Authoring
         public static float GridSize => PefProcessStore.GridSize;
 
         /// <summary>Returns an opaque revision of the live positions, chapter membership and chapter origins.</summary>
+        /// <param name="process">The process to inspect.</param>
+        /// <returns>The current layout revision.</returns>
         public static string LayoutRevision(IProcess process)
         {
             using (var buffer = new MemoryStream())
@@ -60,6 +62,8 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Reads step positions and dimensions for the document's current authoring model.</summary>
+        /// <param name="document">The document to inspect.</param>
+        /// <returns>Layouts indexed by step ID.</returns>
         public static IReadOnlyDictionary<Guid, AuthoringStepLayout> ReadStepLayout(ProcessAuthoringDocument document)
         {
             if (document == null)
@@ -114,12 +118,18 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Enumerates the persisted process elements, including nested chapters and behaviors.</summary>
+        /// <param name="process">The process to traverse.</param>
+        /// <returns>The persisted elements.</returns>
         public static IEnumerable<IEntity> Elements(IProcess process) => PefProcessMapper.Shared.Walk(process);
 
         /// <summary>Returns the persisted display name of an element.</summary>
+        /// <param name="entity">The element to inspect.</param>
+        /// <returns>The element's persisted name.</returns>
         public static string Name(IEntity entity) => PefProcessMapper.Shared.NameOf(((IDataOwner)entity).Data);
 
         /// <summary>Returns a snapshot of the type and persisted parameters for a behavior or condition.</summary>
+        /// <param name="entity">The behavior or condition to inspect.</param>
+        /// <returns>The parameter snapshot and any diagnostics.</returns>
         public static AuthoringParameterSnapshot ReadParameters(IEntity entity)
         {
             if (entity is FallbackBehavior behavior)
@@ -166,6 +176,11 @@ namespace VRBuilder.Core.Editor.Authoring
         /// lists of values, and maps with string keys. Pass null to clear a nullable parameter.
         /// Native callers can pass an already typed value directly to ProcessAuthoringOperations.SetParameter.
         /// </summary>
+        /// <param name="entity">The element to edit.</param>
+        /// <param name="name">The parameter name.</param>
+        /// <param name="value">The persisted value to convert.</param>
+        /// <param name="elements">Process elements indexed by ID for resolving references.</param>
+        /// <returns>A reversible parameter edit.</returns>
         public static ProcessAuthoringOperation SetParameterFromData(IEntity entity, string name, object value,
             IReadOnlyDictionary<Guid, IEntity> elements)
         {
@@ -185,6 +200,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Replaces a scene reference parameter with one existing group GUID.</summary>
+        /// <param name="entity">The element to edit.</param>
+        /// <param name="name">The scene reference parameter name.</param>
+        /// <param name="groupId">The ID of the existing group.</param>
+        /// <returns>A reversible parameter edit.</returns>
         public static ProcessAuthoringOperation BindGroup(IEntity entity, string name, Guid groupId)
         {
             ProcessAuthoringSceneOperations.RequireGroup(groupId);
@@ -193,11 +212,19 @@ namespace VRBuilder.Core.Editor.Authoring
             return ProcessAuthoringOperations.SetParameter(entity, name, reference);
         }
 
-        /// <summary>Builds a Fix It edit for the capability required by a named scene parameter.</summary>
+        /// <summary>Builds an operation that sets up the target for the named scene parameter when applied.</summary>
+        /// <param name="entity">The element containing the parameter.</param>
+        /// <param name="name">The scene reference parameter name.</param>
+        /// <param name="target">The scene object to fix.</param>
+        /// <returns>A scene operation that adds the required capability.</returns>
         public static ProcessAuthoringOperation FixIt(IEntity entity, string name, GameObject target) =>
             ProcessAuthoringSceneOperations.FixIt(target, EmptySceneReference(Parameter(entity, name)).GetReferenceType());
 
         /// <summary>Builds a reversible scene-binding edit for a named parameter, including an initially empty reference.</summary>
+        /// <param name="entity">The element to edit.</param>
+        /// <param name="name">The scene reference parameter name.</param>
+        /// <param name="targets">The scene objects to bind.</param>
+        /// <returns>A reversible binding operation.</returns>
         public static ProcessAuthoringOperation Bind(IEntity entity, string name, IEnumerable<GameObject> targets)
         {
             PefParameterMember parameter = Parameter(entity, name);

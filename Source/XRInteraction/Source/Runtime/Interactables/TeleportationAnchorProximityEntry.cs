@@ -5,8 +5,9 @@ using VRBuilder.Core.SceneObjects;
 namespace VRBuilder.XRInteraction.Interactables
 {
     /// <summary>
-    /// This adds the possibility to move the user into a <seealso cref="TeleportationAnchor"/> and trigger the teleport event without teleporting.
-    /// It will not change the users position or rotation set in the <seealso cref="TeleportationAnchor"/>.
+    /// Raises the <see cref="TeleportationAnchor"/> teleporting event when the
+    /// user's collider enters the trigger. This lets users trigger the event by
+    /// entering the anchor without using teleportation.
     /// </summary>
     public class TeleportationAnchorProximityEntry : MonoBehaviour
     {

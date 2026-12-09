@@ -21,6 +21,8 @@ namespace VRBuilder.Core.Editor.Authoring
 
         private static Dictionary<string, Type> types;
         /// <summary>Registers a product assembly and its semantic metadata on the editor thread.</summary>
+        /// <param name="assembly">The assembly containing the extension types.</param>
+        /// <param name="metadata">Metadata keyed by types in the assembly, or null.</param>
         public static void RegisterExtension(Assembly assembly, IReadOnlyDictionary<Type, ProcessAuthoringTypeMetadata> metadata)
         {
             if (assembly == null)
@@ -37,7 +39,9 @@ namespace VRBuilder.Core.Editor.Authoring
             types = null;
         }
 
-        /// <summary>Returns the type for a supported PEF key, or null if the key cannot be authored.</summary>
+        /// <summary>Returns the type for a supported process type key, or null if the key cannot be authored.</summary>
+        /// <param name="key">The key that identifies the behavior or condition in saved process files.</param>
+        /// <returns>The matching type, or null when it is unsupported.</returns>
         public static Type ResolveType(string key)
         {
             types ??= Discover();
@@ -50,14 +54,17 @@ namespace VRBuilder.Core.Editor.Authoring
                 ResolveType(key) == type;
         }
 
-        /// <summary>Returns the description of a supported PEF key, or null if the key cannot be authored.</summary>
+        /// <summary>Returns the description of a supported process type key, or null if the key cannot be authored.</summary>
+        /// <param name="key">The key that identifies the behavior or condition in saved process files.</param>
+        /// <returns>The authoring descriptor, or null when the key is unsupported.</returns>
         public static ProcessAuthoringTypeDescriptor Describe(string key)
         {
             Type type = ResolveType(key);
             return type == null ? null : Describe(key, type);
         }
 
-        /// <summary>Lists all supported PEF keys in ordinal order, with their authoring metadata.</summary>
+        /// <summary>Lists all supported process type keys in ordinal order, with their authoring metadata.</summary>
+        /// <returns>The supported type descriptors in ordinal key order.</returns>
         public static IReadOnlyList<ProcessAuthoringTypeDescriptor> List()
         {
             types ??= Discover();

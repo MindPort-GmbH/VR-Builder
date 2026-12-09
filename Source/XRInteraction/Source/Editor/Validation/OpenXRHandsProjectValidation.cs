@@ -189,6 +189,7 @@ namespace VRBuilder.XRInteraction.Editor.Validation
             }
         }
 
+        /// <summary>Enables the required hand-tracking features for configured Standalone and Android targets.</summary>
         public static void FixAllValidationIssues() => FixAllValidationIssues(null);
 
         internal static void FixAllValidationIssues(Action<string> report)

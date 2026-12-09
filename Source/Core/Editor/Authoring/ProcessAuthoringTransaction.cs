@@ -38,6 +38,8 @@ namespace VRBuilder.Core.Editor.Authoring
         /// Applies one operation or a batch. A failure compensates attempted model operations and
         /// reverts scene records in this request, then rethrows with the failing operation's description.
         /// </summary>
+        /// <param name="name">The Unity Undo entry name.</param>
+        /// <param name="operations">The operations to apply in order.</param>
         public static void Execute(string name, IEnumerable<ProcessAuthoringOperation> operations)
         {
             Execute(name, operations, null);

@@ -20,6 +20,10 @@ namespace VRBuilder.Core.Editor.Authoring
     public sealed class ProcessAuthoringDiagnostic
     {
         /// <summary>Creates a diagnostic for an element or one of its persisted parameters.</summary>
+        /// <param name="elementId">The ID of the affected element.</param>
+        /// <param name="parameter">The affected parameter name, if applicable.</param>
+        /// <param name="code">The diagnostic code.</param>
+        /// <param name="message">The diagnostic message.</param>
         public ProcessAuthoringDiagnostic(Guid elementId, string parameter, string code, string message)
         {
             ElementId = elementId;
@@ -41,6 +45,8 @@ namespace VRBuilder.Core.Editor.Authoring
             new Dictionary<Assembly, Func<IEntity, IEnumerable<ProcessAuthoringDiagnostic>>>();
 
         /// <summary>Registers a package's configuration checks on the Unity editor thread.</summary>
+        /// <param name="assembly">The assembly supplying the checks.</param>
+        /// <param name="validate">The validation function to invoke for each applicable entity.</param>
         public static void RegisterExtension(Assembly assembly, Func<IEntity, IEnumerable<ProcessAuthoringDiagnostic>> validate)
         {
             Extensions[assembly ?? throw new ArgumentNullException(nameof(assembly))] =
@@ -48,6 +54,8 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Validates a process and its scene references against the loaded scenes on the Unity editor thread.</summary>
+        /// <param name="process">The process to validate.</param>
+        /// <returns>The diagnostics found during validation.</returns>
         public static IReadOnlyList<ProcessAuthoringDiagnostic> Validate(IProcess process)
         {
             if (process == null)
@@ -366,7 +374,7 @@ namespace VRBuilder.Core.Editor.Authoring
                 else if (targets.Any(target => !capability.IsInstanceOfType(target) && !target.CheckHasProperty(capability)))
                 {
                     diagnostics.Add(new ProcessAuthoringDiagnostic(id, name, "MissingSceneCapability",
-                        $"Apply Fix It to add '{capability.Name}' to the objects for scene GUID '{guid:D}', or rebind '{name}'."));
+                        $"Use the 'fixIt' edit to add '{capability.Name}' to the objects for scene GUID '{guid:D}', or rebind '{name}'."));
                 }
             }
         }

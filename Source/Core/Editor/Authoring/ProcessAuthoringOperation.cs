@@ -14,6 +14,9 @@ namespace VRBuilder.Core.Editor.Authoring
         /// Creates a model operation. Undo must compensate even when apply fails partway.
         /// Both callbacks must retain the original native objects and their identifiers.
         /// </summary>
+        /// <param name="description">A readable operation description.</param>
+        /// <param name="apply">Applies the edit.</param>
+        /// <param name="undo">Compensates the edit, including a partial application.</param>
         public ProcessAuthoringOperation(string description, Action apply, Action undo)
             : this(description, apply, undo, null)
         {
@@ -23,6 +26,10 @@ namespace VRBuilder.Core.Editor.Authoring
         /// Creates a model operation that refreshes the graph containing the affected entity after commit.
         /// Supply the containing chapter for edits that detach or replace the affected entity.
         /// </summary>
+        /// <param name="description">A readable operation description.</param>
+        /// <param name="apply">Applies the edit.</param>
+        /// <param name="undo">Compensates the edit, including a partial application.</param>
+        /// <param name="graphScope">An entity identifying the graph to refresh.</param>
         public ProcessAuthoringOperation(string description, Action apply, Action undo, IEntity graphScope)
         {
             Description = description ?? throw new ArgumentNullException(nameof(description));
@@ -42,12 +49,17 @@ namespace VRBuilder.Core.Editor.Authoring
         /// Creates a scene operation whose callback records every mutation through Unity Undo.
         /// Unity restores those objects during Undo, Redo and transaction rollback.
         /// </summary>
+        /// <param name="description">A readable operation description.</param>
+        /// <param name="apply">Applies the edit and records changes through Unity Undo.</param>
+        /// <returns>The scene operation.</returns>
         public static ProcessAuthoringOperation Scene(string description, Action apply)
         {
             return new ProcessAuthoringOperation(description, apply, () => { }) { IsSceneOperation = true };
         }
 
         /// <summary>Annotates apply failures with this operation's zero-based batch index.</summary>
+        /// <param name="index">The zero-based position in the batch.</param>
+        /// <returns>An operation that reports the index on failure.</returns>
         public ProcessAuthoringOperation AtIndex(int index)
         {
             void ApplyWithIndex()
@@ -73,6 +85,9 @@ namespace VRBuilder.Core.Editor.Authoring
     /// <summary>Identifies the operation that failed while preparing or applying a batch.</summary>
     public sealed class ProcessAuthoringBatchException : Exception
     {
+        /// <summary>Creates an exception identifying a failed batch operation.</summary>
+        /// <param name="index">The zero-based operation index.</param>
+        /// <param name="inner">The underlying failure.</param>
         public ProcessAuthoringBatchException(int index, Exception inner)
             : base($"Operation {index}: {inner.Message}", inner)
         {
