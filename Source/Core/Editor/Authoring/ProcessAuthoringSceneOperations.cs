@@ -15,6 +15,11 @@ namespace VRBuilder.Core.Editor.Authoring
     public interface ISnapZoneAuthoring
     {
         /// <summary>Creates a zone and returns the GUIDs it accepts.</summary>
+        /// <param name="source">The snappable object for which to create the zone.</param>
+        /// <param name="placement">The transform used to position the zone.</param>
+        /// <param name="useGroups">Whether to accept members of the source object's groups.</param>
+        /// <param name="acceptedGuids">The identifiers accepted by the new zone.</param>
+        /// <returns>The created snap zone object.</returns>
         GameObject Create(GameObject source, Transform placement, bool useGroups, out Guid[] acceptedGuids);
     }
 
@@ -22,6 +27,9 @@ namespace VRBuilder.Core.Editor.Authoring
     public interface ITeleportationAreaAuthoring
     {
         /// <summary>Configures the target and returns the action performed.</summary>
+        /// <param name="target">The scene object to configure.</param>
+        /// <param name="applyVrbDefaults">Whether to apply VR Builder's default settings.</param>
+        /// <returns>A description of the action performed.</returns>
         string Setup(GameObject target, bool applyVrbDefaults);
     }
 
@@ -39,6 +47,11 @@ namespace VRBuilder.Core.Editor.Authoring
     public interface ITeleportationAnchorAuthoring
     {
         /// <summary>Configures the target and reports newly added helpers.</summary>
+        /// <param name="target">The scene object to configure.</param>
+        /// <param name="destination">The destination transform, or null to retain the existing destination or use the target.</param>
+        /// <param name="options">The requested anchor settings.</param>
+        /// <param name="addedHelpers">Descriptions of helpers added during setup.</param>
+        /// <returns>A description of the action performed.</returns>
         string Setup(GameObject target, Transform destination, TeleportationAnchorOptions options, out string[] addedHelpers);
     }
 
@@ -46,6 +59,10 @@ namespace VRBuilder.Core.Editor.Authoring
     public static class ProcessAuthoringSceneOperations
     {
         /// <summary>Sets up a teleportation anchor and returns its bindable scene reference.</summary>
+        /// <param name="target">The object to configure in a loaded, saved scene.</param>
+        /// <param name="destination">An optional destination object in the same scene.</param>
+        /// <param name="options">The requested settings, or null for defaults.</param>
+        /// <returns>Details of the configured anchor, including its target identifier.</returns>
         public static object SetupTeleportationAnchor(GameObject target, GameObject destination, TeleportationAnchorOptions options)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -85,6 +102,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Sets up a teleportation area in a loaded, saved scene.</summary>
+        /// <param name="target">The object to configure.</param>
+        /// <param name="applyVrbDefaults">Whether to apply VR Builder's default settings.</param>
+        /// <returns>Details of the configured area, including its target identifier.</returns>
         public static object SetupTeleportationArea(GameObject target, bool applyVrbDefaults = true)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -117,6 +137,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Creates a zone in a loaded scene and returns its bindable VR Builder GUID.</summary>
+        /// <param name="source">The snappable object for which to create the zone.</param>
+        /// <param name="placement">An optional placement object in the same scene; null uses the source.</param>
+        /// <param name="mode">Either "object" or "groups", selecting the accepted objects.</param>
+        /// <returns>Details of the zone, including its target identifier and accepted identifiers.</returns>
         public static object CreateSnapZone(GameObject source, GameObject placement, string mode)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -163,6 +187,8 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Lists matching group definitions with membership counts in loaded scenes.</summary>
+        /// <param name="query">A case-insensitive name filter, or null or empty to list all groups.</param>
+        /// <returns>The matching group identifiers, names, and loaded-scene member counts.</returns>
         public static object ListGroups(string query)
         {
             var members = LoadedGroupMembers();
@@ -174,6 +200,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Creates a group and assigns its initial members in one Undo action.</summary>
+        /// <param name="name">An available name for the group.</param>
+        /// <param name="targets">The initial scene-object members.</param>
+        /// <returns>The new group's identifier, name, and member count.</returns>
         public static object CreateGroup(string name, IEnumerable<GameObject> targets)
         {
             RequireGroupEditMode();
@@ -202,6 +231,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Applies an atomic membership delta to an existing group.</summary>
+        /// <param name="groupId">The identifier of the group to update.</param>
+        /// <param name="addTargets">Scene objects to add.</param>
+        /// <param name="removeTargets">Scene objects to remove.</param>
+        /// <returns>The group identifier and member, added, and removed counts.</returns>
         public static object UpdateGroupMembers(Guid groupId, IEnumerable<GameObject> addTargets, IEnumerable<GameObject> removeTargets)
         {
             RequireGroupEditMode();
@@ -284,7 +317,10 @@ namespace VRBuilder.Core.Editor.Authoring
             EditorSceneManager.MarkSceneDirty(member.gameObject.scene);
         }
 
-        /// <summary>Adds the required scene property through the existing Fix It setup logic.</summary>
+        /// <summary>Builds an operation that adds missing components for the requested capability when applied.</summary>
+        /// <param name="target">The scene object to set up.</param>
+        /// <param name="requiredCapability">The capability type the object must support.</param>
+        /// <returns>The scene setup operation.</returns>
         public static ProcessAuthoringOperation FixIt(GameObject target, Type requiredCapability)
         {
             if (target == null)
@@ -334,9 +370,12 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>
-        /// Binds an existing scene reference to scene GameObjects. Add a Fix It operation first when
-        /// a target needs its ProcessSceneObject or capability component.
+        /// Builds an operation that assigns GameObjects to an existing scene reference when applied.
+        /// Apply <see cref="FixIt"/> first if a target lacks a ProcessSceneObject or the required capability.
         /// </summary>
+        /// <param name="reference">The scene reference to update.</param>
+        /// <param name="targets">The GameObjects to assign to the reference.</param>
+        /// <returns>The reversible binding operation.</returns>
         public static ProcessAuthoringOperation Bind(ProcessSceneReferenceBase reference, IEnumerable<GameObject> targets)
         {
             if (reference == null)
@@ -362,7 +401,7 @@ namespace VRBuilder.Core.Editor.Authoring
                     ProcessSceneObject sceneObject = target.GetComponent<ProcessSceneObject>();
                     if (sceneObject == null || !capability.IsInstanceOfType(sceneObject) && target.GetComponent(capability) == null)
                     {
-                        throw new InvalidOperationException("'" + target.name + "' needs '" + capability.Name + "'. Apply Fix It before binding.");
+                        throw new InvalidOperationException("'" + target.name + "' needs '" + capability.Name + "'. Set up the object before binding it.");
                     }
 
                     ids.Add(sceneObject.Guid);

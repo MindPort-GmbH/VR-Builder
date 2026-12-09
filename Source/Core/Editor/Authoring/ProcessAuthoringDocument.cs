@@ -13,7 +13,10 @@ using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor.Authoring
 {
-    /// <summary>A native process and its PEF editor store, shared by authoring tool adapters.</summary>
+    /// <summary>
+    /// A native process and its editor store, shared by authoring tool adapters.
+    /// VR Builder saves processes in the Process Exchange Format (PEF), a YAML-based file format.
+    /// </summary>
     public sealed class ProcessAuthoringDocument
     {
         private const string MechanicsFileSuffix = ".mech.yaml";
@@ -106,6 +109,10 @@ namespace VRBuilder.Core.Editor.Authoring
         internal Vector2? SavedPosition(Guid stepId) => store.SavedPosition(Process, stepId);
 
         /// <summary>Creates a process in memory. Call Save explicitly to persist it.</summary>
+        /// <param name="directory">The process folder.</param>
+        /// <param name="name">The name of the new process.</param>
+        /// <param name="files">The file system to use, or null for the Unity project file system.</param>
+        /// <returns>The new process checkout.</returns>
         public static ProcessAuthoringDocument Create(string directory, string name, IPefFileSystem files = null)
         {
             RequireEditMode();
@@ -143,6 +150,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Loads the root, parts, layout and user files through the existing PEF editor store.</summary>
+        /// <param name="directory">The process folder.</param>
+        /// <param name="name">The name of the process to load.</param>
+        /// <param name="files">The file system to use, or null for the Unity project file system.</param>
+        /// <returns>The loaded process checkout.</returns>
         public static ProcessAuthoringDocument Open(string directory, string name, IPefFileSystem files = null)
         {
             RequireEditMode();
@@ -267,6 +278,8 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Executes a reversible individual operation or atomic batch on this process.</summary>
+        /// <param name="name">The name used for the Undo action.</param>
+        /// <param name="operations">The operations to execute as one batch.</param>
         public void Apply(string name, params ProcessAuthoringOperation[] operations)
         {
             RequireCurrentCheckout();
@@ -274,6 +287,8 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Applies an AI batch to the process displayed in the Process Editor.</summary>
+        /// <param name="name">The name used for the Undo action; a default is used when empty.</param>
+        /// <param name="createOperations">Creates the operations after the displayed checkout is verified.</param>
         public void ApplyFromAuthoringSession(string name, Func<ProcessAuthoringOperation[]> createOperations)
         {
             RequireEditMode();

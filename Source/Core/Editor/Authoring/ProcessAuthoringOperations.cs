@@ -21,6 +21,8 @@ namespace VRBuilder.Core.Editor.Authoring
     public static class ProcessAuthoringOperations
     {
         /// <summary>Creates a detached process with the native default chapter.</summary>
+        /// <param name="name">The name of the new element.</param>
+        /// <returns>The new process.</returns>
         public static IProcess CreateProcess(string name)
         {
             IProcess process = EntityFactory.CreateProcess(RequireName(name));
@@ -29,15 +31,22 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Creates an unattached chapter.</summary>
+        /// <param name="name">The name of the new element.</param>
+        /// <returns>The new chapter.</returns>
         public static IChapter CreateChapter(string name) => EntityFactory.CreateChapter(RequireName(name));
 
         /// <summary>Creates an unattached step with one unconditional terminal transition. Configure or remove that transition before adding alternatives.</summary>
+        /// <param name="name">The name of the new element.</param>
+        /// <returns>The new step.</returns>
         public static IStep CreateStep(string name) => EntityFactory.CreateStep(RequireName(name), new Vector2(PefProcessStore.GridSize, 0));
 
         /// <summary>Creates an unattached transition.</summary>
+        /// <returns>The new transition.</returns>
         public static ITransition CreateTransition() => EntityFactory.CreateTransition();
 
-        /// <summary>Creates an unattached supported behavior or condition for a PEF type key.</summary>
+        /// <summary>Creates an unattached supported behavior or condition from its process type key.</summary>
+        /// <param name="key">The key that identifies the behavior or condition in saved process files. Use <see cref="ProcessAuthoringCatalogue.List"/> to find supported keys.</param>
+        /// <returns>The new entity.</returns>
         public static IEntity CreateEntity(string key)
         {
             Type type = ProcessAuthoringCatalogue.ResolveType(key);
@@ -50,6 +59,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Renames a process, chapter or step.</summary>
+        /// <param name="entity">The process element being edited.</param>
+        /// <param name="name">The name to assign.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation Rename(IEntity entity, string name)
         {
             Require(entity, nameof(entity));
@@ -62,7 +74,10 @@ namespace VRBuilder.Core.Editor.Authoring
             return Operation("Rename process element", edit => Change(edit, () => data.Name, data.SetName, name), entity);
         }
 
-        /// <summary>Sets the step description stored by PEF.</summary>
+        /// <summary>Sets the step description stored in the process file.</summary>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <param name="description">The description to store.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation SetStepDescription(IStep step, string description)
         {
             Require(step, nameof(step));
@@ -71,6 +86,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Inserts a chapter into a process. An index of -1 appends it.</summary>
+        /// <param name="process">The process being edited.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="index">The zero-based index; -1 appends when supported.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation AddChapter(IProcess process, IChapter chapter, int index = -1)
         {
             Require(process, nameof(process));
@@ -78,6 +97,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Removes a chapter whose subtree has no incoming references from the remaining process.</summary>
+        /// <param name="process">The process being edited.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation RemoveChapter(IProcess process, IChapter chapter)
         {
             Require(process, nameof(process));
@@ -85,6 +107,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Moves a chapter to its final zero-based index.</summary>
+        /// <param name="process">The process being edited.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="index">The final zero-based index.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation MoveChapter(IProcess process, IChapter chapter, int index)
         {
             Require(process, nameof(process));
@@ -92,6 +118,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Inserts a step into a chapter. An index of -1 appends it.</summary>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <param name="index">The zero-based index; -1 appends when supported.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation AddStep(IChapter chapter, IStep step, int index = -1)
         {
             Require(chapter, nameof(chapter));
@@ -102,6 +132,10 @@ namespace VRBuilder.Core.Editor.Authoring
         /// Removes a step. An optional replacement in the same chapter receives its incoming transitions and entry point.
         /// With no replacement an entry point or editor selection that refers to the removed step is cleared.
         /// </summary>
+        /// <param name="chapter">The chapter containing the step.</param>
+        /// <param name="step">The step to remove.</param>
+        /// <param name="replacement">The step to receive references, or null.</param>
+        /// <returns>A reversible operation that removes the step.</returns>
         public static ProcessAuthoringOperation RemoveStep(IChapter chapter, IStep step, IStep replacement = null)
         {
             Require(chapter, nameof(chapter));
@@ -142,6 +176,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Moves a step to its final zero-based index within its chapter.</summary>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <param name="index">The final zero-based index.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation MoveStep(IChapter chapter, IStep step, int index)
         {
             Require(chapter, nameof(chapter));
@@ -151,6 +189,9 @@ namespace VRBuilder.Core.Editor.Authoring
         /// <summary>
         /// Positions steps at chapter-local canvas coordinates. Positive Y points down.
         /// </summary>
+        /// <param name="process">The process containing the steps.</param>
+        /// <param name="destinations">The destination positions keyed by step identifier.</param>
+        /// <returns>A reversible operation that moves the steps.</returns>
         public static ProcessAuthoringOperation MoveStepPositions(IProcess process,
             IReadOnlyDictionary<Guid, Vector2> destinations)
         {
@@ -200,6 +241,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Sets a chapter's entry point, or clears it when the step is null.</summary>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation SetFirstStep(IChapter chapter, IStep step)
         {
             Require(chapter, nameof(chapter));
@@ -215,6 +259,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Inserts a supported behavior into a step. An index of -1 appends it.</summary>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <param name="index">The zero-based index; -1 appends when supported.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation AddBehavior(IStep step, IBehavior behavior, int index = -1)
         {
             Require(step, nameof(step));
@@ -224,6 +272,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Removes a behavior from a step.</summary>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation RemoveBehavior(IStep step, IBehavior behavior)
         {
             Require(step, nameof(step));
@@ -232,6 +283,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Inserts a supported child behavior into a behavior sequence.</summary>
+        /// <param name="sequence">The behavior sequence being edited.</param>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <param name="index">The zero-based index; -1 appends when supported.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation AddBehavior(BehaviorSequence sequence, IBehavior behavior, int index = -1)
         {
             Require(sequence, nameof(sequence));
@@ -240,6 +295,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Removes a child behavior from a behavior sequence.</summary>
+        /// <param name="sequence">The behavior sequence being edited.</param>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation RemoveBehavior(BehaviorSequence sequence, IBehavior behavior)
         {
             Require(sequence, nameof(sequence));
@@ -247,6 +305,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Sets or clears the chapter owned by a step-group behavior.</summary>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation SetNestedChapter(ExecuteChapterBehavior behavior, IChapter chapter)
         {
             Require(behavior, nameof(behavior));
@@ -274,6 +335,11 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Inserts a nested chapter into a parallel chapter behavior with the requested optionality.</summary>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="isOptional">Whether the nested chapter is optional.</param>
+        /// <param name="index">The zero-based index; -1 appends when supported.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation AddChapter(ExecuteChaptersBehavior behavior, IChapter chapter, bool isOptional = false,
             int index = -1)
         {
@@ -284,6 +350,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Removes a nested chapter and retains its wrapper for Undo.</summary>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation RemoveChapter(ExecuteChaptersBehavior behavior, IChapter chapter)
         {
             Require(behavior, nameof(behavior));
@@ -297,6 +366,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Moves a nested chapter to its final zero-based position.</summary>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="index">The final zero-based index.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation MoveChapter(ExecuteChaptersBehavior behavior, IChapter chapter, int index)
         {
             Require(behavior, nameof(behavior));
@@ -310,6 +383,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Changes whether an existing parallel chapter can be skipped.</summary>
+        /// <param name="behavior">The behavior involved in the edit.</param>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="isOptional">Whether the nested chapter is optional.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation SetNestedChapterOptional(ExecuteChaptersBehavior behavior, IChapter chapter, bool isOptional)
         {
             Require(behavior, nameof(behavior));
@@ -322,6 +399,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Inserts a transition into a step. An index of -1 appends it.</summary>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <param name="transition">The transition involved in the edit.</param>
+        /// <param name="index">The zero-based index; -1 appends when supported.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation AddTransition(IStep step, ITransition transition, int index = -1)
         {
             Require(step, nameof(step));
@@ -330,6 +411,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Removes a transition and its owned conditions from a step.</summary>
+        /// <param name="step">The step involved in the edit.</param>
+        /// <param name="transition">The transition involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation RemoveTransition(IStep step, ITransition transition)
         {
             Require(step, nameof(step));
@@ -338,6 +422,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Inserts a supported condition into a transition. An index of -1 appends it.</summary>
+        /// <param name="transition">The transition involved in the edit.</param>
+        /// <param name="condition">The condition involved in the edit.</param>
+        /// <param name="index">The zero-based index; -1 appends when supported.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation AddCondition(ITransition transition, ICondition condition, int index = -1)
         {
             Require(transition, nameof(transition));
@@ -346,6 +434,9 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Removes a condition from a transition.</summary>
+        /// <param name="transition">The transition involved in the edit.</param>
+        /// <param name="condition">The condition involved in the edit.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation RemoveCondition(ITransition transition, ICondition condition)
         {
             Require(transition, nameof(transition));
@@ -353,6 +444,10 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         /// <summary>Connects a transition to a step in the same chapter. A null target clears the connection.</summary>
+        /// <param name="chapter">The chapter involved in the edit.</param>
+        /// <param name="transition">The transition involved in the edit.</param>
+        /// <param name="target">The target step.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation ConnectTransition(IChapter chapter, ITransition transition, IStep target)
         {
             Require(chapter, nameof(chapter));
@@ -373,7 +468,11 @@ namespace VRBuilder.Core.Editor.Authoring
             }, chapter);
         }
 
-        /// <summary>Sets a native type's parameter using the same case-sensitive name and type as PEF.</summary>
+        /// <summary>Sets a native type's parameter using the same case-sensitive name and type as the saved process.</summary>
+        /// <param name="entity">The process element being edited.</param>
+        /// <param name="name">The parameter name.</param>
+        /// <param name="value">The value to assign.</param>
+        /// <returns>A reversible operation that applies the edit.</returns>
         public static ProcessAuthoringOperation SetParameter(IEntity entity, string name, object value)
         {
             RequireSupported(entity, nameof(entity));

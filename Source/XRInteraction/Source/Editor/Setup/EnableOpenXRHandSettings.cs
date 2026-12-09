@@ -20,6 +20,7 @@ namespace VRBuilder.XRInteraction.Editor.Setup
 	{
 #if !OPENXR_AVAILABLE
 
+		/// <summary>Installs the OpenXR package when the package manager is ready.</summary>
 		public static void FixIssues()
 		{
 			if (PackageOperationsManager.IsInitialized)
@@ -51,6 +52,7 @@ namespace VRBuilder.XRInteraction.Editor.Setup
                 && FindManagerSettings() != null;
         }
 
+        /// <summary>Configures OpenXR and hand-tracking features for the active build target.</summary>
         public static void FixIssues() => FixIssues(null);
 
         internal static void FixIssues(Action<string> report)
