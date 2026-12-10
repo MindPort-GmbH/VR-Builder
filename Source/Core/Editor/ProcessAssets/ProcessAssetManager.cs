@@ -33,6 +33,9 @@ namespace VRBuilder.Core.Editor.ProcessAssets
         private static readonly ConditionalWeakTable<IProcess, ProcessAuthoringDocument> checkoutByProcess =
             new ConditionalWeakTable<IProcess, ProcessAuthoringDocument>();
         private static ProcessAuthoringDocument editingCheckout;
+        private static IProcess suppressedAutosave;
+        private static readonly ConditionalWeakTable<IProcess, IDictionary<string, byte[]>> legacySaveBaselines =
+            new ConditionalWeakTable<IProcess, IDictionary<string, byte[]>>();
 
         /// <summary>
         /// Called when an external change to the process file is detected.
@@ -103,7 +106,13 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             editingCheckout = null;
             if (EditingSerializer == null || string.IsNullOrWhiteSpace(processName))
             {
-                return Load(processName);
+                IProcess process = Load(processName);
+                if (process != null)
+                {
+                    legacySaveBaselines.Add(process, SerializeLegacyAssets(process));
+                }
+
+                return process;
             }
 
             string directory = ProcessAssetUtils.GetProcessAssetDirectory(processName);
@@ -349,8 +358,61 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             }
         }
 
-        private static void SaveForEditor(IProcess process, bool overwrite)
+        internal static bool HasUnsavedEditorChanges(IProcess process)
         {
+            ProcessAuthoringDocument checkout = CheckoutOf(process);
+            if (checkout != null)
+            {
+                return checkout.HasUnsavedChanges;
+            }
+
+            IDictionary<string, byte[]> current = SerializeLegacyAssets(process);
+            return !legacySaveBaselines.TryGetValue(process, out IDictionary<string, byte[]> saved) ||
+                current.Count != saved.Count ||
+                current.Any(file => !saved.TryGetValue(file.Key, out byte[] bytes) || !bytes.SequenceEqual(file.Value));
+        }
+
+        internal static void SaveBeforeAuthoringSwitch(IProcess process)
+        {
+            ProcessAuthoringDocument checkout = CheckoutOf(process);
+            if (checkout != null)
+            {
+                checkout.Save();
+                return;
+            }
+
+            if (HasExternalFileChange())
+            {
+                throw new IOException("The current process files changed on disk. Resolve the external changes before switching.");
+            }
+
+            SaveForEditor(process, overwrite: false, throwOnError: true);
+        }
+
+        internal static void WithoutAutosave(IProcess process, Action action)
+        {
+            IProcess previous = suppressedAutosave;
+            suppressedAutosave = process;
+            try
+            {
+                action();
+            }
+            finally
+            {
+                suppressedAutosave = previous;
+            }
+        }
+
+        private static IDictionary<string, byte[]> SerializeLegacyAssets(IProcess process) =>
+            EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
+
+        private static void SaveForEditor(IProcess process, bool overwrite, bool throwOnError = false)
+        {
+            if (!throwOnError && suppressedAutosave != null && ReferenceEquals(process, suppressedAutosave))
+            {
+                return;
+            }
+
             ProcessAuthoringDocument checkout = CheckoutOf(process);
             if (checkout != null)
             {
@@ -358,7 +420,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 {
                     SaveEditingCheckout(checkout, editor: true, overwrite: overwrite);
                 }
-                catch (Exception exception)
+                catch (Exception exception) when (!throwOnError)
                 {
                     UnityEngine.Debug.LogError(exception);
                 }
@@ -378,11 +440,16 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (UsesPef)
                 {
-                    GetPefStore().Save(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name), process);
+                    bool saved = GetPefStore().Save(ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name), process);
+                    if (!saved && throwOnError)
+                    {
+                        throw new IOException("Unity could not save the current process.");
+                    }
+
                     return;
                 }
 
-                IDictionary<string, byte[]> assetData = EditorConfigurator.Instance.ProcessAssetStrategy.CreateSerializedProcessAssets(process, EditorConfigurator.Instance.Serializer);
+                IDictionary<string, byte[]> assetData = SerializeLegacyAssets(process);
                 List<string> filesToDelete = new List<string>();
                 string processDirectory = ProcessAssetUtils.GetProcessAssetDirectory(process.Data.Name);
 
@@ -397,7 +464,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     filesToDelete.Remove(filesToDelete.FirstOrDefault(file => file.EndsWith(fullFileName)));
                     string path = $"{processDirectory}/{fullFileName}";
 
-                    WriteFileIfChanged(assetData[fileName], path);
+                    WriteFileIfChanged(assetData[fileName], path, throwOnError);
                 }
 
                 if (EditorConfigurator.Instance.ProcessAssetStrategy.CreateManifest)
@@ -406,14 +473,19 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                     string fullManifestName = $"{BaseRuntimeConfiguration.ManifestFileName}.{EditorConfigurator.Instance.Serializer.FileFormat}";
                     string manifestPath = $"{processDirectory}/{fullManifestName}";
 
-                    WriteFileIfChanged(manifestData, manifestPath);
+                    WriteFileIfChanged(manifestData, manifestPath, throwOnError);
 
                     filesToDelete.Remove(filesToDelete.FirstOrDefault(file => file.EndsWith($"{fullManifestName}")));
                 }
 
                 DeleteFiles(filesToDelete);
+                if (legacySaveBaselines.TryGetValue(process, out _))
+                {
+                    legacySaveBaselines.Remove(process);
+                    legacySaveBaselines.Add(process, assetData);
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!throwOnError)
             {
                 UnityEngine.Debug.LogError(ex);
             }
@@ -589,7 +661,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             return manifestData;
         }
 
-        private static void WriteFileIfChanged(byte[] data, string path)
+        private static void WriteFileIfChanged(byte[] data, string path, bool throwOnError)
         {
             byte[] storedData = Array.Empty<byte>();
 
@@ -602,17 +674,23 @@ namespace VRBuilder.Core.Editor.ProcessAssets
             {
                 if (AssetDatabase.MakeEditable(path))
                 {
-                    WriteProcessFile(path, data);
+                    WriteProcessFile(path, data, throwOnError);
                     UnityEngine.Debug.Log($"File saved: \"{path}\"");
                 }
                 else
                 {
-                    UnityEngine.Debug.LogError($"Saving of \"{path}\" failed! Could not make it editable.");
+                    string message = $"Could not make '{path}' editable.";
+                    if (throwOnError)
+                    {
+                        throw new IOException(message);
+                    }
+
+                    UnityEngine.Debug.LogError(message);
                 }
             }
         }
 
-        private static void WriteProcessFile(string path, byte[] processData)
+        private static void WriteProcessFile(string path, byte[] processData, bool throwOnError)
         {
             FileStream stream = null;
             try
@@ -625,7 +703,7 @@ namespace VRBuilder.Core.Editor.ProcessAssets
                 stream.Write(processData, 0, processData.Length);
                 stream.Close();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!throwOnError)
             {
                 UnityEngine.Debug.LogError(ex);
             }

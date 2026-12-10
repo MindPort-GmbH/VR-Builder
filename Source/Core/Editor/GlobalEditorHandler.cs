@@ -2,10 +2,12 @@
 // Licensed under the Apache License, Version 2.0
 // Modifications copyright (c) 2021-2026 MindPort GmbH
 
+using System;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine.SceneManagement;
 using VRBuilder.Core.Configuration;
+using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.UI.GraphView;
 using VRBuilder.Core.Editor.UI.GraphView.Windows;
 using VRBuilder.Core.Editor.UI.ProjectSettings;
@@ -24,6 +26,7 @@ namespace VRBuilder.Core.Editor
         public const string LastEditedProcessNameKey = "VRBuilder.Core.Editors.LastEditedProcessName";
 
         private static IEditingStrategy strategy;
+        private static bool authoringControlsDisplay;
 
         static GlobalEditorHandler()
         {
@@ -96,6 +99,47 @@ namespace VRBuilder.Core.Editor
         /// <summary>Returns whether the Process Editor displays this process instance.</summary>
         public static bool IsProcessDisplayed(IProcess process) =>
             strategy is GraphViewEditingStrategy graph && graph.IsDisplaying(process);
+
+        /// <summary>Returns the name of the dirty outgoing process if displaying the target would replace it.</summary>
+        public static string GetUnsavedProcessForAuthoringSwitch(IProcess target)
+        {
+            IProcess current = GetCurrentProcess();
+            return current != null && !ReferenceEquals(current, target) && ProcessAssetManager.HasUnsavedEditorChanges(current)
+                ? current.Data.Name
+                : null;
+        }
+
+        /// <summary>Saves the outgoing editor process and propagates save failures to the caller.</summary>
+        public static void SaveCurrentProcessForAuthoringSwitch() =>
+            ProcessAssetManager.SaveBeforeAuthoringSwitch(GetCurrentProcess());
+
+        /// <summary>Runs a scene handoff and displays the requested process after the caller resolves unsaved changes.</summary>
+        public static void DisplayProcessForAuthoring(IProcess target, Action activateScene, bool discard)
+        {
+            IProcess previous = GetCurrentProcess();
+            authoringControlsDisplay = true;
+            try
+            {
+                ProcessAssetManager.WithoutAutosave(previous, () =>
+                {
+                    activateScene();
+                    if (!IsProcessDisplayed(target))
+                    {
+                        SetCurrentProcess(target.Data.Name);
+                        StartEditingProcess();
+                    }
+
+                    if (discard)
+                    {
+                        ProcessAssetManager.InvalidateEditingCheckout(previous);
+                    }
+                });
+            }
+            finally
+            {
+                authoringControlsDisplay = false;
+            }
+        }
 
         /// <summary>
         /// Returns the current active chapter, can be null.
@@ -240,7 +284,13 @@ namespace VRBuilder.Core.Editor
         /// </remarks>
         private static void OnSceneOpened(Scene scene, OpenSceneMode mode)
         {
-            if (RuntimeConfigurator.IsExisting(forceNewLookup: true) == false)
+            bool hasConfigurator = RuntimeConfigurator.IsExisting(forceNewLookup: true);
+            if (authoringControlsDisplay)
+            {
+                return;
+            }
+
+            if (!hasConfigurator)
             {
                 SetCurrentProcess(string.Empty);
                 return;

@@ -305,7 +305,7 @@ namespace VRBuilder.Core.Editor.Authoring
             RequireCurrentCheckout();
             if (!GlobalEditorHandler.IsProcessDisplayed(Process))
             {
-                throw new InvalidOperationException($"Process '{Process.Data.Name}' is not displayed in the Process Editor. Ask which scene to open, then display this process and retry the batch.");
+                throw new InvalidOperationException($"Process '{Process.Data.Name}' is not displayed in the Process Editor. Display this process in the intended scene, then retry the batch.");
             }
         }
 
