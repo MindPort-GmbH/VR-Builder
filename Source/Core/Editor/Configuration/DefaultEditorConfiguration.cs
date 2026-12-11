@@ -42,7 +42,7 @@ namespace VRBuilder.Core.Editor.Configuration
             {
                 if (serializer == null)
                 {
-                    serializer = new ProcessSerializerV5(null, guid => false);
+                    serializer = new ProcessSerializerV5(null, null);
                 }
 
                 return serializer;
@@ -70,7 +70,7 @@ namespace VRBuilder.Core.Editor.Configuration
         /// </summary>
         public void SetSerializerForTesting(IProcessSerializer serializer)
         {
-            this.serializer = serializer ?? new ProcessSerializerV5(null, guid => false);
+            this.serializer = serializer ?? new ProcessSerializerV5(null, null);
             entityCloner = null;
         }
 
