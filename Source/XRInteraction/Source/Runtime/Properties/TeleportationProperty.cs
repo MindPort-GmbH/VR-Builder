@@ -7,6 +7,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion.Teleportation;
 using VRBuilder.BasicInteraction.Properties;
 using VRBuilder.Core.Properties;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.XRInteraction.Interactables;
 
 namespace VRBuilder.XRInteraction.Properties
@@ -18,6 +19,7 @@ namespace VRBuilder.XRInteraction.Properties
     /// This implementation is based on 'TeleportationAnchor'.
     /// </remarks>
     [RequireComponent(typeof(TeleportationAnchorVRBuilder), typeof(BoxCollider))]
+    [ProcessTypeKey("[VRB]Properties.Teleportation")]
     public class TeleportationProperty : LockableProperty, ITeleportationProperty
     {
         public bool WasUsedToTeleport => wasUsedToTeleport;

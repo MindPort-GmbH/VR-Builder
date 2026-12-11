@@ -21,7 +21,7 @@ namespace VRBuilder.Demo.Editor
             LoadDemoScene(
                 "Demo - Core Features",
                 "VR Builder - Core Features Demo",
-                "Demo - Core Features.json"
+                "Demo - Core Features.mech.yaml"
             );
         }
 
@@ -31,7 +31,7 @@ namespace VRBuilder.Demo.Editor
             LoadDemoScene(
                 "Demo - Hands Interaction",
                 "VR Builder - Hands Interaction Demo",
-                "Demo - Hands Interaction.json"
+                "Demo - Hands Interaction.mech.yaml"
             );
         }
 

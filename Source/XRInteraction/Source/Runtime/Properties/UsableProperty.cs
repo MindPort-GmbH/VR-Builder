@@ -3,6 +3,7 @@ using UnityEngine.Events;
 using UnityEngine.XR.Interaction.Toolkit;
 using VRBuilder.BasicInteraction.Properties;
 using VRBuilder.Core.Properties;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.XRInteraction.Interactables;
 
 namespace VRBuilder.XRInteraction.Properties
@@ -11,6 +12,7 @@ namespace VRBuilder.XRInteraction.Properties
     /// XR implementation of <see cref="IUsableProperty"/>.
     /// </summary>
     [RequireComponent(typeof(GrabbableProperty))]
+    [ProcessTypeKey("[VRB]Properties.Usable")]
     public class UsableProperty : LockableProperty, IUsableProperty
     {
         [Header("Events")]

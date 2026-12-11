@@ -9,6 +9,7 @@ using VRBuilder.Core;
 using VRBuilder.Core.Attributes;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.SceneObjects;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.Core.Utils;
 
 namespace VRBuilder.BasicInteraction.Behaviors
@@ -18,6 +19,7 @@ namespace VRBuilder.BasicInteraction.Behaviors
     /// </summary>
     [DataContract(IsReference = true)]
     [HelpLink("https://mindport-gmbh.github.io/VR-Builder-Documentation/articles/core/unsnap-object-behavior.html?utm_source=unity_editor&utm_medium=referral&utm_campaign=from_unity&utm_id=from_unity")]
+    [ProcessTypeKey("[VRB]Behaviors.Unsnap")]
     public class UnsnapBehavior : Behavior<UnsnapBehavior.EntityData>
     {
         [DisplayName("Unsnap")]
