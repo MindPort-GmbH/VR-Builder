@@ -12,7 +12,7 @@ process:
         - id: 41bcefba-67b4-4f9a-9ff0-51a6f8ea8c3f
           name: Welcome
           behaviors:
-            - id: ec305197-e01a-4208-bc74-2a31fe40f982
+            - id: 1fc087b7-7c95-498d-a5b0-d8d96c3fbf65
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -23,7 +23,7 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 0f28df34-a3f4-4172-87d2-24df16b87867
+            - id: b1f01cbb-7dda-4f21-9ebb-58bbb6cd0ff0
               conditions: []
     - id: 53cd98f5-7288-4cd6-aac1-d6f9d42662f9
       name: The magic cube
@@ -32,7 +32,7 @@ process:
         - id: 25d0ad5d-9c93-4752-af38-e16b628e68c8
           name: Teleport to 1st station
           behaviors:
-            - id: d27fba79-7e49-42ca-b612-86882f1415da
+            - id: 504ad3ec-cf1b-4655-aad4-3c5994668d81
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -43,10 +43,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: c512bdaa-0919-4b87-a30a-cbdaff065b41
+            - id: 418a4ea6-d60f-40c7-8a60-33c46b16bf0a
               to: 0aeb439a-dab4-486d-abfd-3acb4a60bb1f
               conditions:
-                - id: 4340b1d0-616a-42c8-ae88-5f7bd8bd2388
+                - id: 908ecfe0-97fe-432f-94be-a737ea844cf6
                   type: "[VRB]Conditions.Teleport"
                   name: Teleport to 0 objects
                   params:
@@ -55,7 +55,7 @@ process:
         - id: 0aeb439a-dab4-486d-abfd-3acb4a60bb1f
           name: Grab Magic Cube
           behaviors:
-            - id: d0a65d79-5c46-41c3-85ed-fbdc08775a77
+            - id: 2dee4578-9ea8-49ae-a653-dd679bcc16c3
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -66,10 +66,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 8ea041ce-1b30-47b3-9865-0196d8e148c1
+            - id: 50ccb73d-775b-4d19-bc52-b1978e516fc2
               to: ebd2c872-448d-4952-869c-7ca1983f0ce3
               conditions:
-                - id: 803f0cc1-42e5-4b3f-bf5c-2a7fea6a715c
+                - id: cbb7c97a-a691-4659-ac9f-cbfd02e45e26
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -79,7 +79,7 @@ process:
         - id: ebd2c872-448d-4952-869c-7ca1983f0ce3
           name: Place Magic Cube
           behaviors:
-            - id: f76968d2-2def-4436-8925-d4c8a8eabf0d
+            - id: 26424e57-d71d-4cb6-aff1-89ace37075d1
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -90,10 +90,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 49a175f2-e0c3-43a7-8a33-a89f5529210c
+            - id: 612901f8-e27c-4722-bb80-ad8baed76650
               to: d77a42a0-ddee-409d-8198-7b6a947b74aa
               conditions:
-                - id: c5448d5d-44fe-4fa5-839d-714978a8ade1
+                - id: 9bb5507e-599a-4840-ba8e-bae612cdf683
                   type: "[VRB]Conditions.Snapped"
                   name: Snap 0 objects in [NULL]
                   params:
@@ -104,14 +104,14 @@ process:
         - id: 8c6dcfb4-9991-46d0-bede-fe71a0fd89d0
           name: Transform Magic Cube
           behaviors:
-            - id: f843f441-5806-489d-89a9-90e8e5976449
+            - id: 1d040203-c702-41a8-8635-a32aafc25473
               type: "[VRB]Behaviors.BehaviorSequence"
               name: Sequence (Move [NULL] to [NULL], Enable 0 objects, Scale 0 objects to (1.00, 1.00, 1.00), Scale 0 objects to (0.00, 0.00, 0.00), Disable 0 objects, Move [NULL] to [NULL])
               params:
                 PlaysOnRepeat: false
                 IsBlocking: true
               behaviors:
-                - id: 8f4813ff-7bb2-473b-8974-6f62abe47d90
+                - id: d9fcdade-708c-4674-be89-dd76c755c105
                   type: "[VRB]Behaviors.MoveObject"
                   name: Move [NULL] to [NULL]
                   params:
@@ -121,7 +121,7 @@ process:
                       - 470ff75f-c8ea-4544-b28f-57b8bc54153e
                     Duration: 1.0
                     AnimationCurve: Linear
-                - id: 6cfc072a-b3fc-44cd-974d-9b3446df895c
+                - id: b6a815a5-6c5b-44b1-a9f0-b8ed3c44b50b
                   type: "[VRB]Behaviors.SetObjectsEnabled"
                   name: Enable 0 objects
                   params:
@@ -129,7 +129,7 @@ process:
                       - 8025020b-2365-4872-bdd5-86d9a5633b28
                     SetEnabled: true
                     RevertOnDeactivation: false
-                - id: b8624a60-d210-4b9f-a2ff-db2491aeccd2
+                - id: 1f77a576-7067-4aa2-93cf-875724858258
                   type: "[VRB]Behaviors.Scaling"
                   name: Scale 0 objects to (1.00, 1.00, 1.00)
                   params:
@@ -141,7 +141,7 @@ process:
                       - 1.0
                     Duration: 1.0
                     AnimationCurve: Linear
-                - id: cbaa87ee-0989-4870-9015-fb696da58e3c
+                - id: 1f14424d-398b-40f5-abd5-c9a75142e0d6
                   type: "[VRB]Behaviors.Scaling"
                   name: Scale 0 objects to (0.00, 0.00, 0.00)
                   params:
@@ -153,7 +153,7 @@ process:
                       - 0.0
                     Duration: 1.0
                     AnimationCurve: Linear
-                - id: 312009c3-0bb1-4089-92b0-b86350299618
+                - id: 5f6458fc-7dee-4779-a884-84b44bdb57b2
                   type: "[VRB]Behaviors.SetObjectsEnabled"
                   name: Disable 0 objects
                   params:
@@ -161,7 +161,7 @@ process:
                       - 8025020b-2365-4872-bdd5-86d9a5633b28
                     SetEnabled: false
                     RevertOnDeactivation: false
-                - id: 748a87c4-a869-4217-8a60-b83a1da43c8b
+                - id: 42c9d688-198a-4155-b5a0-d4083abf00ea
                   type: "[VRB]Behaviors.MoveObject"
                   name: Move [NULL] to [NULL]
                   params:
@@ -172,12 +172,12 @@ process:
                     Duration: 1.0
                     AnimationCurve: Linear
           transitions:
-            - id: 55738a1e-79c9-4ad0-aaf2-b5fbf4b655a8
+            - id: ef3dff0a-973a-42e4-adb2-ad52fb150c29
               conditions: []
         - id: d77a42a0-ddee-409d-8198-7b6a947b74aa
           name: Activate Transformer
           behaviors:
-            - id: 0df9fadd-d013-45b9-ac14-2aa00f7de801
+            - id: 187b6a09-6517-487c-b952-f74352b1dbe8
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -188,10 +188,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 625b4585-3cad-4517-bb75-23fd2c5944e3
+            - id: ab0441d5-cb20-4b91-95be-863aa98a267f
               to: 8c6dcfb4-9991-46d0-bede-fe71a0fd89d0
               conditions:
-                - id: c12d69c7-2731-4a78-a2e1-96a635e92725
+                - id: 3443df75-77d2-4f3f-9e49-ee6202d4d358
                   type: "[VRB]Conditions.Touched"
                   name: Touch 0 objects
                   params:
@@ -205,14 +205,14 @@ process:
         - id: bda68556-7bc8-4028-8f4d-21347bfdfc96
           name: Grab cube
           behaviors:
-            - id: cf87a2ba-2308-4a92-9796-8a064efc759d
+            - id: f7118bbb-dda2-4ea2-bd16-5402bf8f982e
               type: "[VRB]Behaviors.Unsnap"
               name: Unsnap [NULL] from [NULL]
               params:
                 TargetObject:
                   - d2b11da8-a3fa-4de3-a620-e6951c2b6be7
                 TargetSnapZone: []
-            - id: 3329d1f3-b3f3-4d89-8ceb-d6fa60d29184
+            - id: aa2efc1d-49ff-45b8-aea7-63cda14a3c26
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -223,10 +223,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: a8aeefa7-71f6-4f13-ba58-8d6a6610b3e1
+            - id: c9d02ba0-e097-4a7f-98f8-13bd1040c4bc
               to: 2728332f-cb82-4f74-bfb1-54c510e27abb
               conditions:
-                - id: 82c65a98-2c40-4b73-bc29-3872f4425e89
+                - id: 4ee06b2f-f10d-410e-8bbb-8c1029c42102
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -237,19 +237,19 @@ process:
           name: Teleport to slicer
           behaviors: []
           transitions:
-            - id: f5e6ff4f-9f71-4e91-a408-bb230f4352e0
+            - id: edcff4cb-ea1a-4e3f-96bd-ef8e342c58e3
               to: 8fe7ae3d-3888-44ac-86f3-dd68b59b844d
               conditions:
-                - id: 53839712-0094-4e9b-8d36-467a43da46a1
+                - id: 163898c3-5803-4388-add4-fb0d7006a1b0
                   type: "[VRB]Conditions.Teleport"
                   name: Teleport to 0 objects
                   params:
                     TeleportationPoints:
                       - 7fcf9fbb-9148-4236-9f6c-c417d678a54c
-            - id: c426d42b-c787-4937-ac3a-d2a07b29afe3
+            - id: 87360317-da95-496c-8098-5b9aceafa4d7
               to: bda68556-7bc8-4028-8f4d-21347bfdfc96
               conditions:
-                - id: 6e8c04b1-4020-4674-9347-f5ba65afa996
+                - id: 4f816d23-3902-4763-86ed-117f7244b0e5
                   type: "[VRB]Conditions.Released"
                   name: Release 0 objects
                   params:
@@ -259,7 +259,7 @@ process:
         - id: 8fe7ae3d-3888-44ac-86f3-dd68b59b844d
           name: Place cube in working area
           behaviors:
-            - id: 7711e4d6-4940-4b6d-a9ca-54604efd2007
+            - id: 25e04012-f35a-47cf-b666-969ebb319ed4
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -270,10 +270,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: ae9416bd-f459-4575-b096-b9eca2ce4e5b
+            - id: 076cd6ba-0e67-4c58-a863-5784048e5f5f
               to: 7d10b876-f270-4757-9d10-0e76528c64db
               conditions:
-                - id: 47f5016b-c63d-46ca-ad65-05b30b8a27c4
+                - id: 37f1152b-ae28-4602-9d4a-53a00f01b794
                   type: "[VRB]Conditions.Snapped"
                   name: Snap 0 objects in [NULL]
                   params:
@@ -281,10 +281,10 @@ process:
                       - d2b11da8-a3fa-4de3-a620-e6951c2b6be7
                     TargetSnapZone:
                       - 063b8249-497d-475c-aac9-8eb841ddc61e
-            - id: e0756ae6-d106-4523-be94-6d0320a84448
+            - id: 41a8eb1b-f40e-4c20-ba9f-e8e6c7fd1082
               to: 67e68ce4-5a29-48b8-b412-678a602975dc
               conditions:
-                - id: bb79ea35-99de-43c4-94b1-685d6f9f415e
+                - id: 1d50df58-876d-4465-b30b-b654fea08f79
                   type: "[VRB]Conditions.Released"
                   name: Release 0 objects
                   params:
@@ -294,7 +294,7 @@ process:
         - id: 7d10b876-f270-4757-9d10-0e76528c64db
           name: Pick up tool
           behaviors:
-            - id: 980b2d8e-4fb4-4362-8bd3-06edff3a2df3
+            - id: 05a9dad4-cb51-4165-9f4c-01c68007925f
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -305,10 +305,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 904d457c-84b4-45d4-a229-fecc76affbe4
+            - id: 74ed60da-3975-4bb8-aaba-186c4545a056
               to: da8e6b38-2e19-4c3e-befd-5b0bd2f6b4d1
               conditions:
-                - id: 038ee9ea-ab1d-4243-b9d8-d396336a1b9b
+                - id: 7cc04771-6ce2-4743-84c9-acba5b3a5d32
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -318,7 +318,7 @@ process:
         - id: 67e68ce4-5a29-48b8-b412-678a602975dc
           name: Misplaced magic cube
           behaviors:
-            - id: 738ec508-5725-4765-a8b3-c6b96ccde2aa
+            - id: d5ad1dae-245f-4904-a0bf-e48da8d57406
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -329,10 +329,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: f74e279f-a000-41f4-8ee6-1383c58dc620
+            - id: 7749f706-d492-4e83-ab0d-f02ca137cf95
               to: 8fe7ae3d-3888-44ac-86f3-dd68b59b844d
               conditions:
-                - id: 6d424d55-53a1-47cb-8bc1-5592a8c979d2
+                - id: ac6457f3-155a-4890-8e41-921fa346bede
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -342,7 +342,7 @@ process:
         - id: da8e6b38-2e19-4c3e-befd-5b0bd2f6b4d1
           name: Use tool
           behaviors:
-            - id: d0a6d88e-2a95-4b1a-aed7-d6f430159858
+            - id: 2b7a7d3b-94d2-4164-8653-1da4863c7f5e
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -353,10 +353,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: b8b86cbb-92b1-4557-bcec-4699bb45c64d
+            - id: c9c5a5bb-c566-4cad-a7a1-a9d4cb8db555
               to: 06275921-c4b2-4381-8631-283277ce0811
               conditions:
-                - id: 740d213f-88e6-4b0e-b8e0-3851ed793776
+                - id: bd09f5bb-8d29-4610-bc7e-23069090923a
                   type: "[VRB]Conditions.Used"
                   name: Use 0 objects
                   params:
@@ -378,7 +378,7 @@ process:
                 - "[VRB]Properties.Grabbable"
                 - "[VRB]Properties.Touchable"
           behaviors:
-            - id: e98e1830-e333-4ca0-8504-3ae48396bcb9
+            - id: 86aa9929-0a42-4b73-ad3f-fe57375931e6
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -386,7 +386,7 @@ process:
                   - d7dd3185-de39-4915-8651-d945a022a74e
                 SetEnabled: true
                 RevertOnDeactivation: false
-            - id: 8a64f21d-1e40-4895-8e00-68b5ba58b6dc
+            - id: 121fb0c9-5330-4ad0-96b1-41d4cdf1b72a
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -397,10 +397,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 1db200d9-abc3-4527-89da-9e7d63aba584
+            - id: 3fd5f12c-afce-4725-8581-9f02a0c04443
               to: 0777fb7c-03de-4ad1-a567-8590b431203f
               conditions:
-                - id: 5fc76642-d233-4625-a4eb-8aaf9fb6345d
+                - id: fa614b52-98e1-4a41-b483-01fd6afa05bc
                   type: "[VRB]Conditions.ObjectInCollider"
                   name: Move 0 objects in collider [NULL]
                   params:
@@ -410,10 +410,10 @@ process:
                       - d7dd3185-de39-4915-8651-d945a022a74e
                     RequiredTimeInside: 0.1
                     ObjectsRequiredInTrigger: 1.0
-            - id: 7f4099aa-911f-4ed3-8d57-fcc68df00eed
+            - id: e6b25d49-fb0a-4294-99de-db5e9706c303
               to: da8e6b38-2e19-4c3e-befd-5b0bd2f6b4d1
               conditions:
-                - id: 463f48f2-4474-418f-b2e5-3f8f28f78b47
+                - id: 2e2d08bf-8046-434a-90aa-648104387569
                   type: "[VRB]Conditions.Released"
                   name: Release 0 objects
                   params:
@@ -430,7 +430,7 @@ process:
                 - "[VRB]Properties.Usable"
                 - "[VRB]Properties.Touchable"
           behaviors:
-            - id: e9878ee6-1bfe-47a9-be1d-bff5aebf0e44
+            - id: b0337d01-06cd-4d6c-bef1-2468e72df7ae
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Disable 0 objects
               params:
@@ -438,7 +438,7 @@ process:
                   - d7dd3185-de39-4915-8651-d945a022a74e
                 SetEnabled: false
                 RevertOnDeactivation: false
-            - id: 6a2ebdcc-825b-4e25-ab88-ba43cc7b4e05
+            - id: 2e7bae6c-8269-4f16-b6a7-f3385d757733
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Disable 0 objects
               params:
@@ -446,7 +446,7 @@ process:
                   - d2b11da8-a3fa-4de3-a620-e6951c2b6be7
                 SetEnabled: false
                 RevertOnDeactivation: false
-            - id: f0adf415-bc95-4382-9c97-3a10df0bf64a
+            - id: 7f2d66e7-2b50-490c-9330-6c3e67ff1d0f
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -454,7 +454,7 @@ process:
                   - dadfd54b-6114-46c5-b1ce-ff6d13ef92cb
                 SetEnabled: true
                 RevertOnDeactivation: false
-            - id: 14613032-b689-4c5a-a7e3-f30a23ca71ea
+            - id: 69d9034c-13bb-45f3-8464-1a0fcd077a3f
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -462,7 +462,7 @@ process:
                   - f2830878-3f69-4ee4-98bc-a9b93f030cb7
                 SetEnabled: true
                 RevertOnDeactivation: false
-            - id: 37ffe3e3-ecd4-4937-a955-9c7b91fc08e1
+            - id: 051d3a63-0aa2-4c42-ba5a-2641950dbd81
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -473,10 +473,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 1d67369b-04c0-409d-98a3-3dd239a2c763
+            - id: 3dc22938-c257-451a-96c1-fd3dcffd5036
               to: 6e61534a-ba60-4b28-a181-29c9f66b6cbc
               conditions:
-                - id: 453dfed4-bf6a-4234-bead-3fd746d818a8
+                - id: e20b55b1-14dd-4cd2-a821-c680562939d7
                   type: "[VRB]Conditions.Released"
                   name: Release 0 objects
                   params:
@@ -486,7 +486,7 @@ process:
         - id: 6e61534a-ba60-4b28-a181-29c9f66b6cbc
           name: Move tool
           behaviors:
-            - id: ad6c731a-7ade-4677-ba37-a5224c08351d
+            - id: f076f440-70b3-4bb0-a3f6-440c38291830
               type: "[VRB]Behaviors.MoveObject"
               name: Move [NULL] to [NULL]
               params:
@@ -497,7 +497,7 @@ process:
                 Duration: 1.0
                 AnimationCurve: Linear
           transitions:
-            - id: 57d8b831-cf6b-44bb-91cc-1e65da7493d0
+            - id: d380866c-2997-4df9-8d11-5c1bd480226e
               conditions: []
     - id: fa66dc89-dbc6-47ec-88cb-534ec7ce0580
       name: Assemble stairs
@@ -506,7 +506,7 @@ process:
         - id: 3fe9edc1-423e-4c5d-a7f7-66244577a007
           name: Place 1st step
           behaviors:
-            - id: 35db1625-bdc5-4309-ad18-8d07e0c6a49b
+            - id: bfa5d1f6-0945-40fe-8dcb-ef8b1004cdeb
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -517,10 +517,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: e3974e16-be57-495c-ae72-a4a5ce2302c0
+            - id: 86d31d98-6452-4247-8f47-6ec245a29df9
               to: a221ece1-d35c-4767-b617-3bd5b3b36fe1
               conditions:
-                - id: 2fd47e1f-cb46-4075-84e8-3a1a4ac19e7b
+                - id: 06931ad6-3736-4033-a359-01649d234d58
                   type: "[VRB]Conditions.Snapped"
                   name: Snap 0 objects in [NULL]
                   params:
@@ -528,10 +528,10 @@ process:
                       - dadfd54b-6114-46c5-b1ce-ff6d13ef92cb
                     TargetSnapZone:
                       - 79ce37fe-e994-4ebd-9141-5ae124ae8aea
-            - id: 5e55eef3-cfbb-488c-9d2a-06858ac6e631
+            - id: abd5bea6-6181-4238-af36-0546214b3a82
               to: a221ece1-d35c-4767-b617-3bd5b3b36fe1
               conditions:
-                - id: 5b21e32f-4455-4890-b04e-4fb89846098e
+                - id: 188fd5c6-b2e0-4a33-8015-90f4fad77e8d
                   type: "[VRB]Conditions.Snapped"
                   name: Snap 0 objects in [NULL]
                   params:
@@ -542,7 +542,7 @@ process:
         - id: f8e637e3-8434-4f39-a8c5-428022d1b0e2
           name: Activate teleportation area
           behaviors:
-            - id: c65b7fb5-b65b-41f3-ada6-5b8f17ddbb8f
+            - id: b164b7b3-3416-43b0-b173-5ec3a4531b54
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -551,13 +551,13 @@ process:
                 SetEnabled: true
                 RevertOnDeactivation: false
           transitions:
-            - id: fc8139c9-82b5-4269-b45c-d114d9dd77d4
+            - id: c9e1f8f5-5147-4bc2-96a3-35ab728cd223
               to: 3fe9edc1-423e-4c5d-a7f7-66244577a007
               conditions: []
         - id: a221ece1-d35c-4767-b617-3bd5b3b36fe1
           name: Place 2nd step
           behaviors:
-            - id: 62e2ffc8-7468-4d74-b847-bb75bc617eea
+            - id: 269c6036-10cb-461d-9258-e57375ad6b07
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -566,10 +566,10 @@ process:
                 SetEnabled: true
                 RevertOnDeactivation: false
           transitions:
-            - id: 2d9e7b1c-9ee9-4d28-b9ad-796148628472
+            - id: 2e3be3f3-3edd-49a4-b653-453437ab205c
               to: 83f4e8e2-0d56-40e9-9b36-c4a3b62c9da2
               conditions:
-                - id: a991b030-239e-43db-8e11-77a80f18ffdd
+                - id: 9e17347f-dcad-4ca5-9e3a-1941ed8f97cc
                   type: "[VRB]Conditions.Snapped"
                   name: Snap 0 objects in [NULL]
                   params:
@@ -577,10 +577,10 @@ process:
                       - dadfd54b-6114-46c5-b1ce-ff6d13ef92cb
                     TargetSnapZone:
                       - 7a2d666e-97a2-4898-9718-d4a6a25ea1d9
-            - id: 4fd78bda-7cea-4017-90ff-aebb21b59577
+            - id: 486e23ac-01b3-4130-b1e3-f461011a842f
               to: 83f4e8e2-0d56-40e9-9b36-c4a3b62c9da2
               conditions:
-                - id: 6e302be8-9c74-49ee-a4da-681332f4f804
+                - id: a2b3d263-c2e9-47b3-af4f-d672a2a7c2e3
                   type: "[VRB]Conditions.Snapped"
                   name: Snap 0 objects in [NULL]
                   params:
@@ -591,7 +591,7 @@ process:
         - id: 83f4e8e2-0d56-40e9-9b36-c4a3b62c9da2
           name: Enable teleportation on the stairs
           behaviors:
-            - id: d7416852-909f-4e2d-b971-ad0ed505fc1b
+            - id: 9e35e5a4-491b-4a45-a117-023617601b2e
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -600,7 +600,7 @@ process:
                 SetEnabled: true
                 RevertOnDeactivation: false
           transitions:
-            - id: dbe82c64-80bf-4112-809e-ad96911e0260
+            - id: e23affce-50f2-47f1-8297-7ae816be1078
               conditions: []
     - id: 6caae853-2510-42fe-947b-4e44a41aaf26
       name: Disable shield
@@ -609,7 +609,7 @@ process:
         - id: 3b8d99f7-d100-4053-9db5-ecdeb3ec911f
           name: Climb steps
           behaviors:
-            - id: a593c630-7e39-4734-8483-a17e3480486e
+            - id: ab6ebe7d-fd69-4382-88ce-db478daaddef
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -620,10 +620,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: abc1cb9e-035a-4562-bda2-ebb903420341
+            - id: f39bbddc-0810-4d2c-8e4b-2c20cfdb8643
               to: 131b33a7-02f8-4e03-9e13-9475f6a369af
               conditions:
-                - id: d4cb5888-809f-445e-ab9f-5e7ebd0440d4
+                - id: e8234611-5500-4099-b1f4-0f7951d52278
                   type: "[VRB]Conditions.Teleport"
                   name: Teleport to 0 objects
                   params:
@@ -632,7 +632,7 @@ process:
         - id: 7910e584-deff-4a68-b248-e4ed4872f84b
           name: Take ball
           behaviors:
-            - id: 078e8700-73d9-4cd3-a86e-5e5cd760a93b
+            - id: c6d8157a-d008-4203-8c40-e4d4e9c44ee6
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Disable 0 objects
               params:
@@ -640,7 +640,7 @@ process:
                   - c0da1293-2f93-4588-8222-78eeaf6370d4
                 SetEnabled: false
                 RevertOnDeactivation: false
-            - id: e89e3dd6-384d-4f41-b0b1-efd66338d396
+            - id: 0fcc1445-82df-4ef0-bfc1-8d2e12ea5aff
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -651,9 +651,9 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 12c32bae-bede-48ad-8046-ee46892c91da
+            - id: 824da3cc-aef2-4078-aeae-65cf1714658d
               conditions:
-                - id: 21abfed6-ae44-440e-8338-c2a9db33b8bc
+                - id: 72238eba-fb72-4e2c-bcf1-12475bf9175e
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -663,7 +663,7 @@ process:
         - id: 131b33a7-02f8-4e03-9e13-9475f6a369af
           name: Disable shield
           behaviors:
-            - id: d71801e1-132d-4050-a901-06f9b505de76
+            - id: 12cb203a-855b-41ba-8e26-cf1e76ee6819
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -671,7 +671,7 @@ process:
                   - 9dd1b2b1-f799-4ac7-9759-a753b5c92766
                 SetEnabled: true
                 RevertOnDeactivation: false
-            - id: 80efd187-f484-46bd-b503-062b8dabcb80
+            - id: 22170891-3b9a-4c8a-b10d-feeafef4d94d
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -682,10 +682,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 760c3851-8eb4-4964-8750-784e5a00b8c1
+            - id: 9a4bebd9-c58a-4518-9ae8-df828b83cdce
               to: 7910e584-deff-4a68-b248-e4ed4872f84b
               conditions:
-                - id: fb29cda7-5394-4af7-81a4-2baecc27076b
+                - id: 3192df39-86cc-44e9-b71c-08127dfda44c
                   type: "[VRB]Conditions.Touched"
                   name: Touch 0 objects
                   params:
@@ -699,7 +699,7 @@ process:
         - id: 945f7ad3-556e-4b26-8e1d-59f3ead17a07
           name: Throw ball
           behaviors:
-            - id: 56d5dfc9-189b-4fc4-b949-df750477da3b
+            - id: 9f1e6126-4f54-4bb6-86aa-1dc3806df94d
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -710,10 +710,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: d4c0e2c9-3d65-4359-8e3c-59e1499d52b9
+            - id: b6f91129-e611-456b-9d80-a860628e1dff
               to: e00cfd2a-4626-4b44-af38-db704d251db9
               conditions:
-                - id: bf39fbe9-2fc8-4e60-b4e7-3a409224d977
+                - id: 9e55c1b5-8b6a-465a-b869-3ea04ac2b927
                   type: "[VRB]Conditions.Released"
                   name: Release 0 objects
                   params:
@@ -724,9 +724,9 @@ process:
           name: Check Throw
           behaviors: []
           transitions:
-            - id: 6410f1d6-5c31-4256-8674-a85be9161b20
+            - id: fd89a0f0-6934-4657-b78a-ac3509325cee
               conditions:
-                - id: 11ddcb62-4a08-42de-bde1-3888cb975432
+                - id: bbce80e7-2855-4225-9b32-309724e1dac0
                   type: "[VRB]Conditions.ObjectInCollider"
                   name: Move 0 objects in collider [NULL]
                   params:
@@ -736,10 +736,10 @@ process:
                       - 2713c270-94b8-46cc-82ee-aaad4a2ccbf0
                     RequiredTimeInside: 0.0
                     ObjectsRequiredInTrigger: 1.0
-            - id: 71680d69-551d-4e53-9f6b-b7bdd1085c2b
+            - id: deba0adb-96fa-48e2-8f56-ae2c25d155bc
               to: 16958c78-ea08-416b-b04e-d669ada7cf71
               conditions:
-                - id: 9ad331b8-e53f-44a6-ac4d-328cfc3abc78
+                - id: 4c5884f0-716a-40ce-a553-ca49ac26a0b5
                   type: "[VRB]Conditions.Timeout"
                   name: Complete after 4 seconds
                   params:
@@ -747,7 +747,7 @@ process:
         - id: 16958c78-ea08-416b-b04e-d669ada7cf71
           name: Reset
           behaviors:
-            - id: 37ac1754-3261-4f52-ae77-f98cd9492825
+            - id: 5df9af61-3132-4d2f-b366-ee91aff30058
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -757,14 +757,14 @@ process:
                   Speaker: ""
                 ExecutionStages: Activation
                 Volume: 1.0
-            - id: 9e3c2ba9-eee9-4569-baad-a680f7c0db9e
+            - id: f8a36241-18f5-42d6-bf35-d1d90979c8e1
               type: "[VRB]Behaviors.BehaviorSequence"
               name: Sequence (Move [NULL] to [NULL], Move [NULL] to [NULL])
               params:
                 PlaysOnRepeat: false
                 IsBlocking: true
               behaviors:
-                - id: 08cd3ff7-d68e-49ac-a8a1-a655c7bf3645
+                - id: 3f301db7-aeec-4955-9d14-4bed284c88fe
                   type: "[VRB]Behaviors.MoveObject"
                   name: Move [NULL] to [NULL]
                   params:
@@ -774,7 +774,7 @@ process:
                       - ec4fe471-3ad6-4307-bae1-b797028b6424
                     Duration: 1.0
                     AnimationCurve: Linear
-                - id: dd294969-7316-4697-9c16-bf2239bcd23f
+                - id: 1cb84284-d628-450f-a824-c74630484d7b
                   type: "[VRB]Behaviors.MoveObject"
                   name: Move [NULL] to [NULL]
                   params:
@@ -785,10 +785,10 @@ process:
                     Duration: 0.01
                     AnimationCurve: Linear
           transitions:
-            - id: 971c543c-18b2-4a29-a6bb-c284365b6365
+            - id: 716d3d33-942b-4775-b0f8-c418661116f4
               to: 945f7ad3-556e-4b26-8e1d-59f3ead17a07
               conditions:
-                - id: 269745b0-1cf2-41dc-9c64-46b41b442007
+                - id: eb932821-dc0b-42b8-9275-06a792593a07
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -802,7 +802,7 @@ process:
         - id: 020003d6-1d00-4fc2-884a-2983a08d03f5
           name: Confetti!
           behaviors:
-            - id: c1f69394-46b4-4676-9462-db295b12f982
+            - id: ebb9d7b7-7019-45e0-83ce-89a7979ebe13
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -812,7 +812,7 @@ process:
                   Speaker: ""
                 ExecutionStages: Activation
                 Volume: 1.0
-            - id: a7bd5009-4a62-46d0-9516-5b8fd3b546bc
+            - id: a34609d8-6f4d-4469-ac6b-a916d69b9522
               type: "[VRB]Behaviors.Confetti"
               name: Spawn confetti on user
               params:
@@ -823,5 +823,5 @@ process:
                 Duration: 15.0
                 ExecutionStages: Activation
           transitions:
-            - id: 59224ec8-5987-46b3-9a89-2c516b9c8fd8
+            - id: 421745d6-5fed-48f2-a042-661a093596b1
               conditions: []

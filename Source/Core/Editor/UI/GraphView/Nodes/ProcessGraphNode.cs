@@ -11,6 +11,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
     /// </summary>
     public abstract class ProcessGraphNode : Node
     {
+        protected const float MinimumStepWidth = 195f;
         private static Dictionary<string, EditorIcon> iconCache = new Dictionary<string, EditorIcon>();
         protected const string deleteIconFileName = "icon_delete";
         protected const string editIconFileName = "icon_edit";

@@ -1,10 +1,12 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using VRBuilder.BasicInteraction.Validation;
+using VRBuilder.Core.Editor.Authoring;
 using VRBuilder.XRInteraction.Interactors;
 using VRBuilder.XRInteraction.Properties;
 using VRBuilder.XRInteraction.Editor.Settings;
@@ -17,8 +19,6 @@ namespace VRBuilder.XRInteraction.Editor.UI.Inspector
     [CustomEditor(typeof(SnappableProperty)), CanEditMultipleObjects]
     internal class SnappablePropertyEditor : UnityEditor.Editor
     {
-        private const string PrefabPath = "Assets/MindPort/VR Builder/Resources/SnapZones/Prefabs";
-
         public override void OnInspectorGUI()
         {
             base.OnInspectorGUI();
@@ -30,8 +30,8 @@ namespace VRBuilder.XRInteraction.Editor.UI.Inspector
                 {
                     if (targetObject is SnappableProperty snappable)
                     {
-                        SnapZone snapZone = CreateSnapZone(snappable);
-                        SetupValidation(snapZone, new List<Guid> { snappable.SceneObject.Guid });
+                        Selection.activeGameObject = new SnapZoneAuthoring().Create(snappable.gameObject,
+                            snappable.transform, false, out _);
                     }
                 }
             }
@@ -42,182 +42,177 @@ namespace VRBuilder.XRInteraction.Editor.UI.Inspector
                 {
                     if (targetObject is SnappableProperty snappable)
                     {
-                        SnapZone snapZone = CreateSnapZone(snappable);
-                        SetupValidation(snapZone, snappable.SceneObject.Guids);
+                        Selection.activeGameObject = new SnapZoneAuthoring().Create(snappable.gameObject,
+                            snappable.transform, true, out _);
                     }
                 }
             }
         }
+    }
 
-        private SnapZone CreateSnapZone(SnappableProperty snappable)
+    /// <summary>Implements XR snap zone creation for the Inspector and authoring tools.</summary>
+    public sealed class SnapZoneAuthoring : ISnapZoneAuthoring
+    {
+        private const string PrefabPath = "Assets/MindPort/VR Builder/Resources/SnapZones/Prefabs";
+
+        /// <inheritdoc />
+        public GameObject Create(GameObject source, Transform placement, bool useGroups, out Guid[] acceptedGuids)
         {
-            // Retrieves a SnapZoneSettings and creates a clone for the snappable object
-            SnapZoneSettings settings = SnapZoneSettings.Instance;
-            GameObject snapZoneBlueprint = DuplicateObject(snappable.gameObject, settings.HighlightMaterial);
-
-            // Saves it as highlight prefab.
-            GameObject snapZonePrefab = SaveSnapZonePrefab(snapZoneBlueprint);
-
-            // Creates a new object for the SnapZone.
-            GameObject snapObject = new GameObject($"{CleanName(snappable.name)}_SnapZone");
-            Undo.RegisterCreatedObjectUndo(snapObject, $"Create {snapObject.name}");
-
-            // Positions the Snap Zone at the same position, rotation and scale as the snappable object.
-            snapObject.transform.SetParent(snappable.transform);
-            snapObject.transform.SetPositionAndRotation(snappable.transform.position, snappable.transform.rotation);
-            snapObject.transform.localScale = Vector3.one;
-            snapObject.transform.SetParent(null);
-
-            // Adds a Snap Zone component to our new object.
-            SnapZoneProperty snapZoneProperty = snapObject.AddComponent<SnapZoneProperty>();
-            snapZoneProperty.IsAlwaysUnlocked = snappable.IsAlwaysUnlocked;
-            SnapZone snapZone = snapZoneProperty.SnapZone;
-            snapZone.ShownHighlightObject = snapZonePrefab;
-
-            settings.ApplySettings(snapZone);
-
-            GameObject snapPoint = new GameObject("SnapPoint");
-            snapPoint.transform.SetParent(snapZone.transform);
-            snapPoint.transform.localPosition = Vector3.zero;
-            snapPoint.transform.localScale = Vector3.one;
-            snapPoint.transform.localRotation = Quaternion.identity;
-            snapPoint.AddComponent<SnapZonePreviewDrawer>();
-
-            SerializedObject snapZoneSerialization = new SerializedObject(snapZone);
-            SerializedProperty property = snapZoneSerialization.FindProperty("m_AttachTransform");
-            property.objectReferenceValue = snapPoint.transform;
-            snapZoneSerialization.ApplyModifiedPropertiesWithoutUndo();
-
-            // Calculates the volume of the Snap Zone out of the snappable object.
-            Bounds bounds = new Bounds(Vector3.zero, Vector3.zero);
-
-            foreach (Renderer renderer in snapZoneBlueprint.GetComponentsInChildren<Renderer>())
+            var snappable = source.GetComponent<SnappableProperty>();
+            if (snappable == null || snappable.SceneObject == null)
             {
-                bounds.Encapsulate(renderer.bounds);
+                throw new ArgumentException($"'{source.name}' needs a SnappableProperty and a process scene object.");
             }
 
-            // Adds a BoxCollider and sets it up.
-            BoxCollider boxCollider = snapObject.AddComponent<BoxCollider>();
-            boxCollider.center = bounds.center;
-            boxCollider.size = bounds.size;
-            boxCollider.isTrigger = true;
-
-            // Disposes the cloned object.
-            DestroyImmediate(snapZoneBlueprint);
-
-            Selection.activeGameObject = snapZone.gameObject;
-
-            return snapZone;
-        }
-
-        private void SetupValidation(SnapZone snapZone, IEnumerable<Guid> guids)
-        {
-            HasGuidValidation validation = snapZone.gameObject.AddComponent<HasGuidValidation>();
-            foreach (Guid guid in guids)
+            acceptedGuids = useGroups
+                ? snappable.SceneObject.Guids.Where(guid => guid != Guid.Empty).Distinct().ToArray()
+                : new[] { snappable.SceneObject.Guid };
+            if (acceptedGuids.Length == 0)
             {
-                validation.AddGuid(guid);
-            }
-        }
-
-        private GameObject DuplicateObject(GameObject originalObject, Material sharedMaterial, Transform parent = null)
-        {
-            GameObject cloneObject = new GameObject($"{CleanName(originalObject.name)}_Highlight.prefab");
-
-            if (parent != null)
-            {
-                cloneObject.transform.SetParent(parent);
+                throw new ArgumentException($"'{source.name}' has no scene object groups.");
             }
 
-            ProcessRenderer(originalObject, cloneObject, sharedMaterial);
+            string cleanName = CleanName(source.name);
+            string prefabPath = null;
+            Scene previousScene = SceneManager.GetActiveScene();
+            bool switchScene = previousScene != source.scene && PrefabStageUtility.GetPrefabStage(source) == null;
 
-            EditorUtility.CopySerialized(originalObject.transform, cloneObject.transform);
-
-            foreach (Transform child in originalObject.transform)
+            Undo.IncrementCurrentGroup();
+            int undoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName("Create Snap Zone");
+            GameObject blueprint = null;
+            GameObject zone = null;
+            GameObject snapPoint = null;
+            try
             {
-                DuplicateObject(child.gameObject, sharedMaterial, cloneObject.transform);
-            }
-
-            return cloneObject;
-        }
-
-        private void ProcessRenderer(GameObject originalObject, GameObject cloneObject, Material sharedMaterial)
-        {
-            Renderer renderer = originalObject.GetComponent<Renderer>();
-
-            Type renderType = renderer.GetType();
-
-            if (renderType == typeof(SkinnedMeshRenderer))
-            {
-                SkinnedMeshRenderer skinnedMeshRenderer = renderer as SkinnedMeshRenderer;
-
-                MeshRenderer meshRenderer = cloneObject.AddComponent<MeshRenderer>();
-                MeshFilter meshFilter = cloneObject.AddComponent<MeshFilter>();
-                List<Material> sharedMaterials = new List<Material>();
-
-                for (int i = 0; i < skinnedMeshRenderer.sharedMesh.subMeshCount; i++)
+                if (switchScene && !SceneManager.SetActiveScene(source.scene))
                 {
-                    sharedMaterials.Add(sharedMaterial);
+                    throw new InvalidOperationException("Could not activate the source scene.");
                 }
 
-                meshRenderer.sharedMaterials = sharedMaterials.ToArray();
-                meshFilter.sharedMesh = skinnedMeshRenderer.sharedMesh;
-            }
-
-            if (renderType == typeof(MeshRenderer))
-            {
-                MeshRenderer originalMeshRenderer = renderer as MeshRenderer;
-                MeshFilter originalMeshFilter = originalObject.GetComponent<MeshFilter>();
-
-                MeshRenderer meshRenderer = cloneObject.AddComponent<MeshRenderer>();
-                MeshFilter meshFilter = cloneObject.AddComponent<MeshFilter>();
-                List<Material> sharedMaterials = new List<Material>();
-
-                for (int i = 0; i < originalMeshFilter.sharedMesh.subMeshCount; i++)
+                blueprint = new GameObject(cleanName + "_Highlight");
+                CopyPreview(source, blueprint);
+                var renderers = blueprint.GetComponentsInChildren<Renderer>(true);
+                if (renderers.Length == 0)
                 {
-                    sharedMaterials.Add(sharedMaterial);
+                    throw new ArgumentException($"'{source.name}' needs a mesh for the snap zone preview.");
                 }
 
-                meshRenderer.sharedMaterials = sharedMaterials.ToArray();
-                meshFilter.sharedMesh = originalMeshFilter.sharedMesh;
-
-                Mesh mesh = cloneObject.GetComponent<MeshFilter>().sharedMesh;
-                if (mesh.isReadable == false)
+                var bounds = renderers[0].bounds;
+                SnapZoneSettings settings = SnapZoneSettings.Instance;
+                Material highlightMaterial = settings.HighlightMaterial;
+                foreach (MeshRenderer renderer in renderers)
                 {
-                    Debug.LogWarning($"The mesh <i>{mesh.name}</i> on <i>{cloneObject.name}</i> is not set readable. In builds, the mesh will not be visible in the snap zone highlight. Please enable <b>Read/Write</b> in the mesh import settings.");
+                    bounds.Encapsulate(renderer.bounds);
+                    Mesh mesh = renderer.GetComponent<MeshFilter>().sharedMesh;
+                    renderer.sharedMaterials = Enumerable.Repeat(highlightMaterial, mesh.subMeshCount).ToArray();
                 }
-            }
-        }
 
-        private GameObject SaveSnapZonePrefab(GameObject snapZoneBlueprint)
-        {
-            if (Directory.Exists(PrefabPath) == false)
-            {
                 Directory.CreateDirectory(PrefabPath);
+                prefabPath = AssetDatabase.GenerateUniqueAssetPath($"{PrefabPath}/{cleanName}_Highlight.prefab");
+                GameObject prefab = PrefabUtility.SaveAsPrefabAsset(blueprint, prefabPath, out bool saved);
+                if (!saved || prefab == null)
+                {
+                    throw new IOException($"Could not save snap zone preview at '{prefabPath}'.");
+                }
+
+                string name = ObjectNames.GetUniqueName(source.scene.GetRootGameObjects().Select(root => root.name).ToArray(),
+                    cleanName + "_SnapZone");
+                zone = new GameObject(name);
+                if (zone.scene != source.scene)
+                {
+                    SceneManager.MoveGameObjectToScene(zone, source.scene);
+                }
+                zone.transform.SetPositionAndRotation(placement.position, placement.rotation);
+                zone.transform.localScale = source.transform.lossyScale;
+
+                var collider = zone.AddComponent<BoxCollider>();
+                collider.center = bounds.center;
+                collider.size = bounds.size;
+                collider.isTrigger = true;
+
+                var property = zone.AddComponent<SnapZoneProperty>();
+                property.IsAlwaysUnlocked = snappable.IsAlwaysUnlocked;
+                SnapZone snapZone = property.SnapZone;
+                settings.ApplySettings(snapZone);
+                snapZone.ShownHighlightObject = prefab;
+
+                snapPoint = new GameObject("SnapPoint");
+                snapPoint.transform.SetParent(zone.transform, false);
+                snapPoint.AddComponent<SnapZonePreviewDrawer>();
+                snapZone.attachTransform = snapPoint.transform;
+
+                var validation = zone.AddComponent<HasGuidValidation>();
+                foreach (Guid guid in acceptedGuids)
+                {
+                    validation.AddGuid(guid);
+                }
+
+                Undo.RegisterCreatedObjectUndo(zone, "Create Snap Zone");
+                EditorSceneManager.MarkSceneDirty(source.scene);
+                Undo.CollapseUndoOperations(undoGroup);
+                return zone;
             }
-
-            snapZoneBlueprint.transform.localScale = Vector3.one;
-            snapZoneBlueprint.transform.position = Vector3.zero;
-            snapZoneBlueprint.transform.rotation = Quaternion.identity;
-
-            string prefabPath = $"{PrefabPath}/{snapZoneBlueprint.name}";
-            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(snapZoneBlueprint, prefabPath);
-
-            if (prefab != null)
+            catch
             {
-                Debug.LogWarningFormat("A new highlight prefab was saved at {0}", prefabPath);
+                Undo.RevertAllDownToGroup(undoGroup);
+                if (snapPoint != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(snapPoint);
+                }
+                if (zone != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(zone);
+                }
+                if (prefabPath != null && AssetDatabase.LoadMainAssetAtPath(prefabPath) != null)
+                {
+                    AssetDatabase.DeleteAsset(prefabPath);
+                }
+                throw;
+            }
+            finally
+            {
+                if (blueprint != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(blueprint);
+                }
+                if (switchScene && SceneManager.GetActiveScene() != previousScene)
+                {
+                    SceneManager.SetActiveScene(previousScene);
+                }
+            }
+        }
+
+        private static void CopyPreview(GameObject source, GameObject preview)
+        {
+            Mesh mesh = source.TryGetComponent(out SkinnedMeshRenderer skinnedRenderer) ? skinnedRenderer.sharedMesh : null;
+            bool hasMeshRenderer = source.TryGetComponent<MeshRenderer>(out _);
+            if (mesh == null && hasMeshRenderer && source.TryGetComponent(out MeshFilter meshFilter))
+            {
+                mesh = meshFilter.sharedMesh;
             }
 
-            return prefab;
+            if (mesh != null)
+            {
+                preview.AddComponent<MeshFilter>().sharedMesh = mesh;
+                preview.AddComponent<MeshRenderer>();
+                if (!mesh.isReadable && hasMeshRenderer)
+                {
+                    Debug.LogWarning($"The mesh '{mesh.name}' on '{source.name}' needs Read/Write enabled to show the snap zone highlight in builds.");
+                }
+            }
+
+            foreach (Transform child in source.transform)
+            {
+                var previewChild = new GameObject(CleanName(child.name));
+                previewChild.transform.SetParent(preview.transform, false);
+                previewChild.transform.SetLocalPositionAndRotation(child.localPosition, child.localRotation);
+                previewChild.transform.localScale = child.localScale;
+                CopyPreview(child.gameObject, previewChild);
+            }
         }
 
-        private string CleanName(string originalName)
-        {
-            // Unity replaces invalid characters with '_' when creating new prefabs in the editor.
-            // We try to simulate that behavior.
-            originalName = Path.GetInvalidFileNameChars().Aggregate(originalName, (current, invalidCharacter) => current.Replace(invalidCharacter, '_'));
-
-            // Non windows systems consider '\' as a valid file name. 
-            return originalName.Replace('\\', '_');
-        }
+        private static string CleanName(string name) =>
+            Path.GetInvalidFileNameChars().Aggregate(name, (current, character) => current.Replace(character, '_')).Replace('\\', '_');
     }
 }

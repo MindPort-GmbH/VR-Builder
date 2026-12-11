@@ -130,7 +130,7 @@ namespace VRBuilder.Core.Editor.Menu
             // The V5 serializer has no public parameterless constructor on purpose, so it is offered explicitly for YAML (plan W44b).
             if (string.Equals(format, "yaml", StringComparison.OrdinalIgnoreCase))
             {
-                serializers.Add(new ProcessSerializerV5(null, guid => false));
+                serializers.Add(new ProcessSerializerV5(null, null));
             }
 
             return serializers;

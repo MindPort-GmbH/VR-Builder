@@ -12,7 +12,7 @@ process:
         - id: 5729ecb1-cd26-4c10-ae02-ada86387aff6
           name: Welcome
           behaviors:
-            - id: 9f17778d-e958-4c2f-b144-622e6d972390
+            - id: 65998a08-254b-4473-834c-6a238140b23e
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -23,13 +23,13 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: a1784039-95a7-4c95-878e-6b99dded7238
+            - id: 5f38736a-df59-48aa-82ca-27cd4a64e69b
               to: 2c35809a-9b2a-43a3-8733-bed30af3ecf6
               conditions: []
         - id: bc06d025-157d-4517-b956-ccfae3cb8a78
           name: Grab the cube
           behaviors:
-            - id: 18161b51-4adf-45e2-9a76-80f430cdc07e
+            - id: 50d01f02-ff2d-4721-8ae0-277ac1500cb0
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -40,10 +40,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 41a5c650-50e1-49a2-80b6-5a36e487bf38
+            - id: a9cb1683-ac7e-4d30-9aab-550c27c1136e
               to: 613503f1-4214-4cd5-9641-bf760ad7aa5a
               conditions:
-                - id: 482d7463-f08e-4633-b3b1-1b8e7afae2bf
+                - id: bfde840e-339b-4eb2-928b-ee05aa193910
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -53,7 +53,7 @@ process:
         - id: 67380bd3-3d34-4099-a588-b419cdd3e19c
           name: Show Play Ground
           behaviors:
-            - id: aa3955e2-eb7b-4fc9-b1a5-6d295ba3048e
+            - id: 9357d4b6-3bf5-4e19-a85c-9e80798cb4bf
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -63,7 +63,7 @@ process:
                   Speaker: ""
                 ExecutionStages: Activation
                 Volume: 1.0
-            - id: 47ec3de7-25ff-42f5-8041-e3468d7795ab
+            - id: df3f7465-764c-4fa9-bb1e-1d3100b4467c
               type: "[VRB]Behaviors.SetObjectsEnabled"
               name: Enable 0 objects
               params:
@@ -72,16 +72,16 @@ process:
                 SetEnabled: true
                 RevertOnDeactivation: false
           transitions:
-            - id: 75098237-4861-4f4e-b6e1-146b22151df4
+            - id: 2b6b6f1e-e13a-4561-a946-2565e031a40a
               conditions: []
         - id: 613503f1-4214-4cd5-9641-bf760ad7aa5a
           name: Release the cube
           behaviors: []
           transitions:
-            - id: fa53552f-9ad0-4cd1-b0fd-044ad907ff53
+            - id: 956aa365-7dc3-43bd-ba43-63273dbfea06
               to: 595943cc-cf16-482d-b73d-5863b87e62c3
               conditions:
-                - id: 61ab329e-2362-4543-bce9-9fd4d1fbb2bc
+                - id: 8ef23807-5cc3-4a96-ac16-4b0761dd3150
                   type: "[VRB]Conditions.Released"
                   name: Release 0 objects
                   params:
@@ -91,7 +91,7 @@ process:
         - id: 2c35809a-9b2a-43a3-8733-bed30af3ecf6
           name: Grab tabel handle
           behaviors:
-            - id: 996bacaf-3c47-4f4a-a93d-78f97420ff43
+            - id: e518c594-f4c7-4499-897e-5c1014c081e4
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -102,10 +102,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: c712e4ee-d28e-4690-bf41-8148fd69402a
+            - id: 6a12e853-4564-431c-9e67-11dd40a9d228
               to: d7ae040f-0cf5-4dd3-a811-540fc76f9ee8
               conditions:
-                - id: 7ef0e51b-da82-4f34-8194-c6fbf2cb714f
+                - id: d2940d00-e0bf-479a-afe2-96a8f95e5646
                   type: "[VRB]Conditions.Grabbed"
                   name: Grab 0 objects
                   params:
@@ -116,10 +116,10 @@ process:
           name: Release the table handle
           behaviors: []
           transitions:
-            - id: 4deb4472-2fec-48f1-9c15-62feb99daec7
+            - id: 68512588-bf7e-4085-9def-9f9c10cabd7b
               to: bc06d025-157d-4517-b956-ccfae3cb8a78
               conditions:
-                - id: b8b849b8-2341-4ebe-87a9-466258c9b0c8
+                - id: f4bd9d74-9ce0-47e7-bade-8e6816af92de
                   type: "[VRB]Conditions.Released"
                   name: Release 0 objects
                   params:
@@ -129,7 +129,7 @@ process:
         - id: 595943cc-cf16-482d-b73d-5863b87e62c3
           name: Snap Socket
           behaviors:
-            - id: 189c9309-dd34-4504-a305-479c495c860b
+            - id: 5f0c7e36-97bb-499e-808c-b32f987ef06c
               type: "[VRB]Behaviors.PlayAudio"
               name: Play audio on activation
               params:
@@ -140,10 +140,10 @@ process:
                 ExecutionStages: Activation
                 Volume: 1.0
           transitions:
-            - id: 0ca03854-9c2c-4773-b105-d25eb3ebfa8e
+            - id: 0bd9ea34-5696-46cf-9718-5e0c7a568ae8
               to: 67380bd3-3d34-4099-a588-b419cdd3e19c
               conditions:
-                - id: 627b3d02-4b68-4102-ad40-307dda87b960
+                - id: ca270208-0465-479e-a134-4bc27a03f792
                   type: "[VRB]Conditions.Snapped"
                   name: Snap 0 objects in [NULL]
                   params:

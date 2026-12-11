@@ -110,8 +110,20 @@ namespace VRBuilder.XRInteraction.Properties
             gameObject.GetComponent<Rigidbody>().isKinematic = true;
 
             PokeThresholdDatumProperty config = PokeFilter.pokeConfiguration;
-            config.Value.pokeDirection = PokeAxis.None;
-            config.Value.enablePokeAngleThreshold = false;
+            PokeThresholdData settings = config?.Value;
+            if (settings == null || settings.pokeDirection != PokeAxis.None || settings.enablePokeAngleThreshold)
+            {
+                // The filter's settings may come from an asset shared by other objects.
+                settings ??= new PokeThresholdData();
+                config = new PokeThresholdDatumProperty(new PokeThresholdData
+                {
+                    pokeDirection = PokeAxis.None,
+                    enablePokeAngleThreshold = false,
+                    interactionDepthOffset = settings.interactionDepthOffset,
+                    pokeAngleThreshold = settings.pokeAngleThreshold,
+                });
+            }
+
             PokeFilter.pokeConfiguration = config;
         }
 

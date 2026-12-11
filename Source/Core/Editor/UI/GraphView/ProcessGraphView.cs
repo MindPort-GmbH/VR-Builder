@@ -27,7 +27,12 @@ namespace VRBuilder.Core.Editor.UI.GraphView
     {
         private Vector2 defaultViewTransform = new Vector2(400, 100);
         private IChapter currentChapter;
-        private ProcessGraphNode entryNode;
+        private EntryPointNode entryNode;
+        private const float StartPanThresholdSquared = 16f;
+        private EntryPointNode startPanNode;
+        private Vector2 startPanPointer;
+        private Vector3 startPanViewPosition;
+        private bool startPanning;
         private List<IStepNodeInstantiator> instantiators = new List<IStepNodeInstantiator>();
 
         /// <summary>
@@ -58,6 +63,10 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             SetupZoom(ContentZoomer.DefaultMinScale, MaxZoomScale);
 
             this.AddManipulator(new ContentDragger());
+            RegisterCallback<MouseDownEvent>(BeginStartPan, TrickleDown.TrickleDown);
+            RegisterCallback<MouseMoveEvent>(MoveStartPan, TrickleDown.TrickleDown);
+            RegisterCallback<MouseUpEvent>(EndStartPan, TrickleDown.TrickleDown);
+            RegisterCallback<MouseCaptureOutEvent>(_ => startPanNode = null);
             this.AddManipulator(new SelectionDragger());
             this.AddManipulator(new RectangleSelector());
 
@@ -68,8 +77,91 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             SetupInstantiators();
 
             graphViewChanged += OnGraphChanged;
+            viewTransformChanged += _ =>
+            {
+                if (currentChapter?.ChapterMetadata != null)
+                {
+                    currentChapter.ChapterMetadata.ViewTransform = new ViewTransform(viewTransform.position, viewTransform.scale);
+                }
+            };
             serializeGraphElements += OnElementsSerialized;
             unserializeAndPaste += OnElementsPasted;
+        }
+
+        private void BeginStartPan(MouseDownEvent evt)
+        {
+            if (evt.button != 0 || evt.altKey || !(evt.target is VisualElement target))
+            {
+                return;
+            }
+
+            while (target != null && target != this)
+            {
+                if (target is Port)
+                {
+                    return;
+                }
+
+                if (target is EntryPointNode start)
+                {
+                    startPanNode = start;
+                    startPanPointer = this.WorldToLocal(evt.mousePosition);
+                    startPanViewPosition = viewTransform.position;
+                    startPanning = false;
+                    this.CaptureMouse();
+                    evt.StopImmediatePropagation();
+                    return;
+                }
+
+                target = target.parent;
+            }
+        }
+
+        private void MoveStartPan(MouseMoveEvent evt)
+        {
+            if (startPanNode == null)
+            {
+                return;
+            }
+
+            Vector2 delta = this.WorldToLocal(evt.mousePosition) - startPanPointer;
+            if (startPanning || delta.sqrMagnitude >= StartPanThresholdSquared)
+            {
+                startPanning = true;
+                UpdateViewTransform(startPanViewPosition + (Vector3)delta, viewTransform.scale);
+            }
+
+            evt.StopImmediatePropagation();
+        }
+
+        private void EndStartPan(MouseUpEvent evt)
+        {
+            if (evt.button != 0 || startPanNode == null)
+            {
+                return;
+            }
+
+            EntryPointNode start = startPanNode;
+            startPanNode = null;
+            this.ReleaseMouse();
+            if (!startPanning)
+            {
+                if (!evt.actionKey)
+                {
+                    ClearSelection();
+                    AddToSelection(start);
+                }
+                else if (selection.Contains(start))
+                {
+                    RemoveFromSelection(start);
+                }
+                else
+                {
+                    AddToSelection(start);
+                }
+            }
+
+            evt.StopImmediatePropagation();
         }
 
         /// <summary>Selects and frames exactly one step after navigation.</summary>
@@ -326,6 +418,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
         public void SetChapter(IChapter chapter)
         {
             IChapter previousChapter = GlobalEditorHandler.GetCurrentChapter();
+            currentChapter = chapter;
 
             if (chapter != previousChapter)
             {
@@ -336,7 +429,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
                 GlobalEditorHandler.SetCurrentChapter(chapter);
 
-                if (chapter.ChapterMetadata.ViewTransform != null)
+                if (chapter?.ChapterMetadata.ViewTransform != null)
                 {
                     viewTransform.position = chapter.ChapterMetadata.ViewTransform.Position;
                     viewTransform.scale = chapter.ChapterMetadata.ViewTransform.Scale;
@@ -347,21 +440,25 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
                     if (contentRect.height > 0)
                     {
-                        viewTransform.position = new Vector2(defaultViewTransform.x, (int)(contentRect.height / 2)) - chapter.ChapterMetadata.EntryNodePosition;
+                        viewTransform.position = new Vector2(defaultViewTransform.x, (int)(contentRect.height / 2));
                     }
                     else
                     {
-                        viewTransform.position = defaultViewTransform - chapter.ChapterMetadata.EntryNodePosition;
+                        viewTransform.position = defaultViewTransform;
                     }
                 }
             }
 
-            currentChapter = chapter;
-
             nodes.ForEach(RemoveElement);
             edges.ForEach(RemoveElement);
 
-            entryNode = new EntryPointNode();
+            if (chapter == null)
+            {
+                entryNode = null;
+                return;
+            }
+
+            entryNode = new EntryPointNode { Position = Vector2.zero };
             AddElement(entryNode);
 
             GenerateNodes(currentChapter);
@@ -573,55 +670,34 @@ namespace VRBuilder.Core.Editor.UI.GraphView
 
             if (change.movedElements != null)
             {
-                IEnumerable<ProcessGraphNode> movedNodes = change.movedElements.Where(e => e is ProcessGraphNode).Select(e => e as ProcessGraphNode);
-                Dictionary<ProcessGraphNode, Vector2> storedPositions = new Dictionary<ProcessGraphNode, Vector2>();
-                IChapter storedChapter = currentChapter;
-
-                foreach (ProcessGraphNode node in movedNodes)
+                Dictionary<ProcessGraphNode, Vector2> oldPositions = new Dictionary<ProcessGraphNode, Vector2>();
+                Dictionary<ProcessGraphNode, Vector2> newPositions = new Dictionary<ProcessGraphNode, Vector2>();
+                foreach (ProcessGraphNode node in change.movedElements.OfType<ProcessGraphNode>().Where(node => node.EntryPoint != null))
                 {
-                    storedPositions.Add(node, node.Position);
+                    // GraphView layout rounds to screen pixels. The inline offsets still hold the drag's canvas coordinates.
+                    Vector2 position = new Vector2(node.style.left.value.value, node.style.top.value.value);
+                    if (!node.Position.Equals(position))
+                    {
+                        oldPositions.Add(node, node.Position);
+                        newPositions.Add(node, position);
+                    }
                 }
 
-                RevertableChangesHandler.Do(new ProcessCommand(
-                    () =>
-                    {
-                        foreach (ProcessGraphNode node in movedNodes)
+                if (oldPositions.Count > 0)
+                {
+                    IChapter storedChapter = currentChapter;
+                    RevertableChangesHandler.Do(new ProcessCommand(
+                        () => ApplyMovedPositions(newPositions),
+                        () =>
                         {
-                            if (node.IsEntryPoint)
+                            ApplyMovedPositions(oldPositions);
+                            if (storedChapter != currentChapter)
                             {
-                                currentChapter.ChapterMetadata.EntryNodePosition = (node).GetPosition().position;
-                            }
-                            else
-                            {
-                                if (Vector2.Distance(node.Position, node.GetPosition().position) > 0.001f)
-                                {
-                                    node.Position = node.GetPosition().position;
-                                }
+                                SetChapter(storedChapter);
                             }
                         }
-                    },
-                    () =>
-                    {
-                        foreach (ProcessGraphNode node in storedPositions.Keys)
-                        {
-                            node.SetPosition(new Rect(storedPositions[node], node.contentRect.size));
-
-                            if (node.IsEntryPoint)
-                            {
-                                storedChapter.ChapterMetadata.EntryNodePosition = storedPositions[node];
-                            }
-                            else
-                            {
-                                node.Position = storedPositions[node];
-                            }
-                        }
-
-                        if (storedChapter != currentChapter)
-                        {
-                            SetChapter(storedChapter);
-                        }
-                    }
-                    ));
+                        ));
+                }
             }
 
             if (change.edgesToCreate != null)
@@ -633,6 +709,68 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             }
 
             return change;
+        }
+
+        private void ApplyMovedPositions(Dictionary<ProcessGraphNode, Vector2> positions)
+        {
+            foreach (KeyValuePair<ProcessGraphNode, Vector2> pair in positions)
+            {
+                pair.Key.Position = pair.Value;
+                ProcessGraphNode visibleNode = FindStepNode(pair.Key.EntryPoint);
+                if (visibleNode != null)
+                {
+                    visibleNode.SetPosition(new Rect(pair.Value, visibleNode.contentRect.size));
+                }
+            }
+        }
+
+        internal bool TryReadStepSize(IStep step, out Vector2 size)
+        {
+            ProcessGraphNode node = FindStepNode(step);
+            size = node == null ? Vector2.zero : node.layout.size;
+            return node?.panel != null && size.x > 0 && size.y > 0 &&
+                !float.IsInfinity(size.x) && !float.IsInfinity(size.y);
+        }
+
+        internal void RefreshStepPositions(IReadOnlyCollection<Guid> stepIds)
+        {
+            foreach (ProcessGraphNode node in nodes.OfType<ProcessGraphNode>())
+            {
+                if (node.EntryPoint != null && stepIds.Contains(node.EntryPoint.Id))
+                {
+                    Rect rect = node.GetPosition();
+                    rect.position = node.Position;
+                    node.SetPosition(rect);
+                }
+            }
+        }
+
+        internal void RefreshChapterStructure(IChapter chapter)
+        {
+            IStep inspectedStep = GlobalEditorHandler.GetCurrentStep();
+            HashSet<Guid> selectedSteps = selection.OfType<ProcessGraphNode>()
+                .Where(node => node.EntryPoint != null)
+                .Select(node => node.EntryPoint.Id)
+                .ToHashSet();
+            bool keepSelection = ReferenceEquals(chapter, currentChapter);
+            ClearSelection();
+            SetChapter(chapter);
+
+            if (inspectedStep != null && (chapter == null || !chapter.Data.Steps.Contains(inspectedStep)))
+            {
+                GlobalEditorHandler.ChangeCurrentStep(null);
+            }
+
+            if (keepSelection)
+            {
+                foreach (ProcessGraphNode node in nodes.OfType<ProcessGraphNode>())
+                {
+                    if (node.EntryPoint != null && selectedSteps.Contains(node.EntryPoint.Id))
+                    {
+                        AddToSelection(node);
+                    }
+                }
+            }
         }
 
         private void CreateEdgeWithUndo(Edge edge)

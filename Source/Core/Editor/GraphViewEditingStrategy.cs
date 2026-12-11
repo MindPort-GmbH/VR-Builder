@@ -24,11 +24,21 @@ namespace VRBuilder.Core.Editor
         public IChapter CurrentChapter { get; protected set; }
         public IStep CurrentStep { get; protected set; }
 
+        internal bool IsDisplaying(IProcess process) =>
+            processWindow != null && process != null && ReferenceEquals(CurrentProcess, process);
+
         /// <inheritdoc/>
         public virtual void HandleNewProcessWindow(ProcessEditorWindow window)
         {
             processWindow = window;
-            processWindow.SetProcess(CurrentProcess);
+            if (CurrentProcess == null)
+            {
+                LoadProcess(ProcessAssetManager.LoadForEditing(EditorPrefs.GetString(GlobalEditorHandler.LastEditedProcessNameKey)));
+            }
+            else
+            {
+                processWindow.SetProcess(CurrentProcess);
+            }
         }
 
         /// <inheritdoc/>
@@ -41,7 +51,7 @@ namespace VRBuilder.Core.Editor
             }
             else
             {
-                HandleCurrentStepChanged(processWindow.GetChapter().ChapterMetadata.LastSelectedStep);
+                HandleCurrentStepChanged(processWindow.GetChapter()?.ChapterMetadata.LastSelectedStep);
             }
         }
 
@@ -72,7 +82,12 @@ namespace VRBuilder.Core.Editor
             if (CurrentProcess != null)
             {
                 ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.InvalidateEditingCheckout(CurrentProcess);
+                ProcessAssetManager.StopEditing(CurrentProcess);
             }
+
+            processWindow = null;
+            LoadProcess(null);
         }
 
         /// <inheritdoc/>
@@ -106,10 +121,15 @@ namespace VRBuilder.Core.Editor
             if (CurrentProcess != null && CurrentProcess.Data.Name != processName)
             {
                 ProcessAssetManager.Save(CurrentProcess);
+                ProcessAssetManager.StopEditing(CurrentProcess);
             }
 
             EditorPrefs.SetString(GlobalEditorHandler.LastEditedProcessNameKey, processName);
-            LoadProcess(ProcessAssetManager.Load(processName));
+            IProcess process = processWindow == null ? null : ProcessAssetManager.LoadForEditing(processName);
+            if (!ReferenceEquals(process, CurrentProcess))
+            {
+                LoadProcess(process);
+            }
         }
 
         protected virtual void LoadProcess(IProcess newProcess)
