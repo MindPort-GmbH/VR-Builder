@@ -5,7 +5,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using UnityEngine;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Cloning;
 using VRBuilder.Core.Conditions;
@@ -38,11 +37,32 @@ namespace VRBuilder.Core.Editor.Authoring
         public string Message { get; }
     }
 
+    /// <summary>Additional checks scoped to one process validation pass.</summary>
+    public interface IProcessValidationExtension
+    {
+        /// <summary>Checks an entity in the context of its process.</summary>
+        void ValidateEntity(IEntity entity, List<ProcessAuthoringDiagnostic> diagnostics);
+
+        /// <summary>Checks a binding, including selected operands, against the loaded scene.</summary>
+        void ValidateSceneReference(Guid id, string name, ProcessSceneReferenceBase reference, bool required,
+            Type capability, bool allowMultiple, List<ProcessAuthoringDiagnostic> diagnostics);
+    }
+
     /// <summary>Checks native authoring values and diagnoses incomplete or invalid process configurations.</summary>
     public static class ProcessAuthoringValidation
     {
         private static readonly Dictionary<Assembly, Func<IEntity, IEnumerable<ProcessAuthoringDiagnostic>>> Extensions =
             new Dictionary<Assembly, Func<IEntity, IEnumerable<ProcessAuthoringDiagnostic>>>();
+
+        private static readonly Dictionary<Assembly, Func<IProcess, IProcessValidationExtension>> ProcessExtensions =
+            new Dictionary<Assembly, Func<IProcess, IProcessValidationExtension>>();
+
+        /// <summary>Registers a factory so scene lookups and other state expire after each validation pass.</summary>
+        public static void RegisterProcessExtension(Assembly assembly, Func<IProcess, IProcessValidationExtension> create)
+        {
+            ProcessExtensions[assembly ?? throw new ArgumentNullException(nameof(assembly))] =
+                create ?? throw new ArgumentNullException(nameof(create));
+        }
 
         /// <summary>Registers a package's configuration checks on the Unity editor thread.</summary>
         /// <param name="assembly">The assembly supplying the checks.</param>
@@ -53,10 +73,15 @@ namespace VRBuilder.Core.Editor.Authoring
                 validate ?? throw new ArgumentNullException(nameof(validate));
         }
 
-        /// <summary>Validates a process and its scene references against the loaded scenes on the Unity editor thread.</summary>
+        /// <summary>Checks structure and parameters, then applies installed validation extensions on the Unity editor thread.</summary>
         /// <param name="process">The process to validate.</param>
         /// <returns>The diagnostics found during validation.</returns>
-        public static IReadOnlyList<ProcessAuthoringDiagnostic> Validate(IProcess process)
+        public static IReadOnlyList<ProcessAuthoringDiagnostic> Validate(IProcess process) => Validate(process, true);
+
+        /// <summary>Checks structure and parameter constraints without consulting scenes or package extensions.</summary>
+        public static IReadOnlyList<ProcessAuthoringDiagnostic> ValidateBasic(IProcess process) => Validate(process, false);
+
+        private static IReadOnlyList<ProcessAuthoringDiagnostic> Validate(IProcess process, bool includeExtensions)
         {
             if (process == null)
             {
@@ -77,15 +102,11 @@ namespace VRBuilder.Core.Editor.Authoring
 
             var context = ValueContext();
             var descriptions = new Dictionary<Type, ProcessAuthoringTypeDescriptor>();
-            var sceneObjects = new Lazy<ILookup<Guid, ProcessSceneObject>>(SceneObjectsByGuid);
-            var topLevelChapters = new HashSet<Guid>(process.Data.Chapters.Select(chapter => chapter.Id));
+            var extensions = includeExtensions
+                ? ProcessExtensions.Values.Select(create => create(process)).ToArray()
+                : Array.Empty<IProcessValidationExtension>();
             foreach (IEntity entity in entities)
             {
-                if (entity is IChapter chapter)
-                {
-                    AddChapterReadinessDiagnostics(chapter, topLevelChapters, diagnostics);
-                }
-
                 Type type = entity.GetType();
                 if (!descriptions.TryGetValue(type, out ProcessAuthoringTypeDescriptor description))
                 {
@@ -95,35 +116,17 @@ namespace VRBuilder.Core.Editor.Authoring
 
                 if (description != null)
                 {
-                    ValidateParameters(entity, description, context, sceneObjects, diagnostics);
+                    ValidateParameters(entity, description, context, extensions, diagnostics);
                 }
 
-                if (entity is ObjectInColliderCondition collider && collider.Data.TargetObjects != null)
+                if (!includeExtensions)
                 {
-                    Guid[] guids = collider.Data.TargetObjects.Guids.Distinct().ToArray();
-                    if (guids.Length > 0 && guids.All(guid => sceneObjects.Value[guid].Any()))
-                    {
-                        int count = guids.SelectMany(guid => sceneObjects.Value[guid]).Distinct().Count();
-                        if (collider.Data.ObjectsRequiredInTrigger > count)
-                        {
-                            diagnostics.Add(new ProcessAuthoringDiagnostic(entity.Id, nameof(collider.Data.ObjectsRequiredInTrigger),
-                                "InsufficientColliderTargets", $"The required object count exceeds the {count} distinct bound objects. Bind more objects or reduce the count."));
-                        }
-                    }
+                    continue;
                 }
 
-                if (entity is GoToChapterBehavior jump && jump.Data.ChapterReference.Id != Guid.Empty &&
-                    !topLevelChapters.Contains(jump.Data.ChapterReference.Id))
+                foreach (var extension in extensions)
                 {
-                    diagnostics.Add(new ProcessAuthoringDiagnostic(entity.Id, "Chapter", "InvalidChapterDestination",
-                        "Set Chapter to an existing top-level chapter in this process."));
-                }
-
-                if (entity is LoadSceneBehavior loadScene && !string.IsNullOrWhiteSpace(loadScene.Data.ScenePath) &&
-                    UnityEngine.SceneManagement.SceneUtility.GetBuildIndexByScenePath(loadScene.Data.ScenePath) < 0)
-                {
-                    diagnostics.Add(new ProcessAuthoringDiagnostic(entity.Id, nameof(loadScene.Data.ScenePath), "InvalidScenePath",
-                        "Set ScenePath to the asset path of a scene enabled in the active build settings."));
+                    extension.ValidateEntity(entity, diagnostics);
                 }
 
                 foreach (Func<IEntity, IEnumerable<ProcessAuthoringDiagnostic>> validate in Extensions.Values)
@@ -133,79 +136,6 @@ namespace VRBuilder.Core.Editor.Authoring
             }
 
             return diagnostics.AsReadOnly();
-        }
-
-        private static void AddChapterReadinessDiagnostics(IChapter chapter, HashSet<Guid> topLevelChapters,
-            List<ProcessAuthoringDiagnostic> diagnostics)
-        {
-            if (chapter.Data.FirstStep == null)
-            {
-                return;
-            }
-
-            var steps = chapter.Data.Steps.Where(step => step != null).ToDictionary(step => step.Id);
-            var pending = new Stack<IStep>();
-            var visited = new HashSet<Guid>();
-            pending.Push(chapter.Data.FirstStep);
-            while (pending.Count > 0)
-            {
-                IStep step = pending.Pop();
-                if (!visited.Add(step.Id) || HasChapterJump(step, topLevelChapters))
-                {
-                    continue;
-                }
-
-                var transitions = step.Data.Transitions?.Data?.Transitions;
-                if (transitions == null || !transitions.Any(transition => transition != null))
-                {
-                    diagnostics.Add(new ProcessAuthoringDiagnostic(step.Id, null, "MissingOutgoingTransition",
-                        "Add an outgoing transition or configure a chapter jump so this step can finish."));
-                    continue;
-                }
-
-                foreach (ITransition transition in transitions)
-                {
-                    if (transition != null && steps.TryGetValue(transition.Data.TargetStepReference.Id, out IStep target))
-                    {
-                        pending.Push(target);
-                    }
-                }
-            }
-        }
-
-        private static bool HasChapterJump(IStep step, HashSet<Guid> topLevelChapters)
-        {
-            var behaviors = step.Data.Behaviors?.Data?.Behaviors;
-            if (behaviors == null)
-            {
-                return false;
-            }
-
-            var pending = new Stack<IBehavior>(behaviors);
-            var visited = new HashSet<Guid>();
-            while (pending.Count > 0)
-            {
-                IBehavior behavior = pending.Pop();
-                if (behavior == null || !visited.Add(behavior.Id))
-                {
-                    continue;
-                }
-
-                if (behavior is GoToChapterBehavior jump && topLevelChapters.Contains(jump.Data.ChapterReference.Id))
-                {
-                    return true;
-                }
-
-                if (behavior is BehaviorSequence sequence)
-                {
-                    foreach (IBehavior child in sequence.Data.Behaviors)
-                    {
-                        pending.Push(child);
-                    }
-                }
-            }
-
-            return false;
         }
 
         internal static void RequireValidValue(IEntity entity, PefParameterMember parameter, object value)
@@ -221,7 +151,7 @@ namespace VRBuilder.Core.Editor.Authoring
         }
 
         private static void ValidateParameters(IEntity entity, ProcessAuthoringTypeDescriptor description, PefValueContext context,
-            Lazy<ILookup<Guid, ProcessSceneObject>> sceneObjects, List<ProcessAuthoringDiagnostic> diagnostics)
+            IProcessValidationExtension[] extensions, List<ProcessAuthoringDiagnostic> diagnostics)
         {
             var data = ((IDataOwner)entity).Data;
             PefParameterSet members = PefParameterCatalogue.Of(data.GetType());
@@ -245,7 +175,7 @@ namespace VRBuilder.Core.Editor.Authoring
                     member.Name == nameof(ConfettiBehavior.EntityData.ConfettiPosition);
                 if (descriptor.SceneCapability != null)
                 {
-                    ValidateSceneReference(entity.Id, member.Name, value as ProcessSceneReferenceBase, required, sceneObjects, diagnostics);
+                    ValidateSceneReference(entity.Id, member.Name, value as ProcessSceneReferenceBase, required, extensions, diagnostics);
                     continue;
                 }
 
@@ -259,13 +189,13 @@ namespace VRBuilder.Core.Editor.Authoring
                 switch (value)
                 {
                     case ProcessVariableSelectableValue<float> number when !number.IsFirstValueSelected:
-                        ValidateSceneReference(entity.Id, member.Name + ".SecondValue", number.SecondValue, true, sceneObjects, diagnostics);
+                        ValidateSceneReference(entity.Id, member.Name + ".SecondValue", number.SecondValue, true, extensions, diagnostics);
                         break;
                     case ProcessVariableSelectableValue<bool> boolean when !boolean.IsFirstValueSelected:
-                        ValidateSceneReference(entity.Id, member.Name + ".SecondValue", boolean.SecondValue, true, sceneObjects, diagnostics);
+                        ValidateSceneReference(entity.Id, member.Name + ".SecondValue", boolean.SecondValue, true, extensions, diagnostics);
                         break;
                     case ProcessVariableSelectableValue<string> text when !text.IsFirstValueSelected:
-                        ValidateSceneReference(entity.Id, member.Name + ".SecondValue", text.SecondValue, true, sceneObjects, diagnostics);
+                        ValidateSceneReference(entity.Id, member.Name + ".SecondValue", text.SecondValue, true, extensions, diagnostics);
                         break;
                 }
             }
@@ -349,33 +279,12 @@ namespace VRBuilder.Core.Editor.Authoring
                 $"Set '{parameter.Name}' to an allowed value: {string.Join(", ", parameter.AllowedValues)}.");
 
         private static void ValidateSceneReference(Guid id, string name, ProcessSceneReferenceBase reference, bool required,
-            Lazy<ILookup<Guid, ProcessSceneObject>> sceneObjects, List<ProcessAuthoringDiagnostic> diagnostics)
+            IProcessValidationExtension[] extensions, List<ProcessAuthoringDiagnostic> diagnostics)
         {
-            if (reference == null || reference.IsEmpty())
+            foreach (var extension in extensions)
             {
-                if (required)
-                {
-                    diagnostics.Add(new ProcessAuthoringDiagnostic(id, name, "RequiredSceneReference",
-                        $"Bind a scene object to '{name}' with the capability listed in the catalogue."));
-                }
-
-                return;
-            }
-
-            Type capability = reference.GetReferenceType();
-            foreach (Guid guid in reference.Guids.Distinct())
-            {
-                var targets = sceneObjects.Value[guid];
-                if (!targets.Any())
-                {
-                    diagnostics.Add(new ProcessAuthoringDiagnostic(id, name, "UnresolvedSceneReference",
-                        $"Scene GUID '{guid:D}' was not found. Load the referenced scene or rebind '{name}'."));
-                }
-                else if (targets.Any(target => !capability.IsInstanceOfType(target) && !target.CheckHasProperty(capability)))
-                {
-                    diagnostics.Add(new ProcessAuthoringDiagnostic(id, name, "MissingSceneCapability",
-                        $"Use the 'fixIt' edit to add '{capability.Name}' to the objects for scene GUID '{guid:D}', or rebind '{name}'."));
-                }
+                extension.ValidateSceneReference(id, name, reference, required, reference?.GetReferenceType(),
+                    reference?.AllowMultipleValues == true, diagnostics);
             }
         }
 
@@ -384,13 +293,6 @@ namespace VRBuilder.Core.Editor.Authoring
             value is ICollection collection && collection.Count == 0 ||
             value is EntityReference reference && reference.ReferencedId == Guid.Empty ||
             value is UnityEngine.Object asset && asset == null;
-
-        private static ILookup<Guid, ProcessSceneObject> SceneObjectsByGuid() =>
-            UnityEngine.Object.FindObjectsByType<ProcessSceneObject>(FindObjectsInactive.Include, FindObjectsSortMode.None)
-                .Where(item => item.gameObject.scene.IsValid() && item.gameObject.scene.isLoaded)
-                .SelectMany(item => item.Guids.Prepend(item.Guid).Where(guid => guid != Guid.Empty).Distinct()
-                    .Select(guid => (guid, item)))
-                .ToLookup(pair => pair.guid, pair => pair.item);
 
         private static ProcessAuthoringTypeDescriptor Describe(Type type, ProcessTypeRegistry registry) =>
             registry.TryGetKey(type, out string key) ? ProcessAuthoringCatalogue.Describe(key) : null;
