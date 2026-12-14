@@ -6,5 +6,6 @@ using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("VRBuilder.Core.Tests.PlayMode")]
 [assembly: InternalsVisibleTo("VRBuilder.Core.Tests.EditMode")]
+[assembly: InternalsVisibleTo("VRBuilder.Core.Editor.GraphToolkit")]
 [assembly: InternalsVisibleTo("VRBuilder.TextToSpeech.Editor")]
 [assembly: InternalsVisibleTo("VRBuilder.XRInteraction.Editor")]

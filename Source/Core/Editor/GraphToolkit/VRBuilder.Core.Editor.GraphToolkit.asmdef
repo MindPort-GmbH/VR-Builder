@@ -1,0 +1,21 @@
+{
+    "name": "VRBuilder.Core.Editor.GraphToolkit",
+    "rootNamespace": "VRBuilder.Core.Editor.GraphToolkit",
+    "references": [
+        "VRBuilder.Core",
+        "VRBuilder.Core.Editor"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "defineConstraints": [
+        "VR_BUILDER_GRAPH_TOOLKIT"
+    ],
+    "versionDefines": [
+        {
+            "name": "Unity",
+            "expression": "6000.6.0f1",
+            "define": "VR_BUILDER_GRAPH_TOOLKIT"
+        }
+    ]
+}
