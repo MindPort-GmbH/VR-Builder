@@ -187,7 +187,13 @@ namespace VRBuilder.Core.Editor.Configuration
 
         private void SaveLocalizationTableInProcess(string localizationTable)
         {
-            IProcess process = GlobalEditorHandler.GetCurrentProcess();
+            IProcess process = GlobalEditorHandler.GetCurrentProcess()
+                ?? ProcessAssetManager.Load(ProcessAssetUtils.GetProcessNameFromPath(configurator.GetSelectedProcess()));
+            if (process == null)
+            {
+                return;
+            }
+
             process.ProcessMetadata.StringLocalizationTable = localizationTable;
             ProcessAssetManager.Save(process);
         }

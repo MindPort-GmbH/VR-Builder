@@ -36,6 +36,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
         {
             title = step.Data.Name;
             this.step = step;
+            style.minWidth = MinimumStepWidth;
             projectSettings = BuilderProjectSettings.Load();
 
             descriptionLabel = new Label();

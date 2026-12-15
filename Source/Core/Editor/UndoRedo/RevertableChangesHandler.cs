@@ -44,8 +44,6 @@ namespace VRBuilder.Core.Editor.UndoRedo
             serialized = ScriptableObject.CreateInstance<SerializedRevertableChangesHandler>();
 
             UnityEditor.Undo.undoRedoPerformed += HandleUndoRedoPerformed;
-
-            UnityEditor.Undo.ClearAll();
         }
 
         /// <summary>
@@ -112,11 +110,15 @@ namespace VRBuilder.Core.Editor.UndoRedo
         }
 
         /// <summary>
-        /// Clear Unity's `Undo` stack and reset the command handler.
+        /// Clears this handler's commands while preserving other Unity Undo records.
         /// </summary>
         public static void FlushStack()
         {
-            UnityEditor.Undo.ClearAll();
+            if (serialized != null)
+            {
+                UnityEditor.Undo.ClearUndo(serialized);
+                UnityEngine.Object.DestroyImmediate(serialized);
+            }
             commandIndex = 0;
             serialized = ScriptableObject.CreateInstance<SerializedRevertableChangesHandler>();
             groupedCommands.Clear();

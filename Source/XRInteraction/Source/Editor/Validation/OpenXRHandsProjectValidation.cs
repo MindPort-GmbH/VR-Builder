@@ -1,4 +1,5 @@
 #if OPENXR_AVAILABLE
+using System;
 using Unity.XR.CoreUtils.Editor;
 using UnityEditor;
 using UnityEditor.XR.Management.Metadata;
@@ -85,12 +86,41 @@ namespace VRBuilder.XRInteraction.Editor.Validation
             BuildValidator.AddRules(BuildTargetGroup.Android, s_BuildValidationRulesAndroid);
         }
 
+        internal static OpenXRSettings FindSettings(BuildTargetGroup group)
+        {
+            if (!EditorBuildSettings.TryGetConfigObject<UnityEngine.Object>(Constants.k_SettingsKey, out var packageSettings))
+            {
+                return null;
+            }
+
+            // The public OpenXR getter creates missing platform subassets and saves all dirty assets.
+            // Read the registered package asset's serialized build-target mapping instead.
+            using (var serialized = new SerializedObject(packageSettings))
+            {
+                SerializedProperty keys = serialized.FindProperty("Keys");
+                SerializedProperty values = serialized.FindProperty("Values");
+                if (keys == null || values == null)
+                {
+                    return null;
+                }
+
+                for (int index = 0; index < System.Math.Min(keys.arraySize, values.arraySize); index++)
+                {
+                    if (keys.GetArrayElementAtIndex(index).intValue == (int)group)
+                    {
+                        return values.GetArrayElementAtIndex(index).objectReferenceValue as OpenXRSettings;
+                    }
+                }
+            }
+
+            return null;
+        }
+
         private static bool AreFeaturesEnabled(BuildTargetGroup group)
         {
-            OpenXRSettings settings = OpenXRSettings.GetSettingsForBuildTargetGroup(group);
+            OpenXRSettings settings = FindSettings(group);
             if (settings == null)
             {
-                Debug.LogWarning($"[VR Builder - OpenXRHandsProjectValidation] Couldn't get OpenXRSettings for {group}");
                 return false;
             }
 
@@ -100,15 +130,15 @@ namespace VRBuilder.XRInteraction.Editor.Validation
             return hand != null && hand.enabled && metaAim != null && metaAim.enabled;
         }
 
-        private static void EnableFeatures(BuildTargetGroup group)
+        private static void EnableFeatures(BuildTargetGroup group, Action<string> report = null)
         {
-            EnsureFeatureExistsAndEnabled<HandTracking>(group, "Hand Tracking Subsystem");
-            EnsureFeatureExistsAndEnabled<MetaHandTrackingAim>(group, "Meta Hand Tracking Aim");
+            EnsureFeatureExistsAndEnabled<HandTracking>(group, "Hand Tracking Subsystem", report);
+            EnsureFeatureExistsAndEnabled<MetaHandTrackingAim>(group, "Meta Hand Tracking Aim", report);
         }
 
-        private static T EnsureFeatureExistsAndEnabled<T>(BuildTargetGroup group, string assetName) where T : OpenXRFeature
+        private static T EnsureFeatureExistsAndEnabled<T>(BuildTargetGroup group, string assetName, Action<string> report) where T : OpenXRFeature
         {
-            OpenXRSettings settings = OpenXRSettings.GetSettingsForBuildTargetGroup(group);
+            OpenXRSettings settings = FindSettings(group);
             if (settings == null)
             {
                 Debug.LogWarning($"[VR Builder - OpenXRHandsProjectValidation] Couldn't enable {assetName} on {group} - no OpenXR settings for {group}");
@@ -116,6 +146,11 @@ namespace VRBuilder.XRInteraction.Editor.Validation
             }
 
             T feature = settings.GetFeature<T>();
+
+            if (feature != null && feature.enabled)
+            {
+                return feature;
+            }
 
             if (feature == null)
             {
@@ -140,25 +175,30 @@ namespace VRBuilder.XRInteraction.Editor.Validation
 
             EditorUtility.SetDirty(feature);
             EditorUtility.SetDirty(settings);
-            AssetDatabase.SaveAssets();
+            AssetDatabase.SaveAssetIfDirty(settings);
+            report?.Invoke($"project-settings-configured: {assetName} for {group} ({AssetDatabase.GetAssetPath(settings)})");
             return feature;
         }
 
-        public static void FixAllValidationIssues()
+        internal static void VerifyActiveTargetFeatures()
         {
-            foreach (var validation in s_BuildValidationRulesStandalone)
+            BuildTargetGroup group = BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget);
+            if (!AreFeaturesEnabled(group))
             {
-                if (validation.CheckPredicate == null || !validation.CheckPredicate.Invoke())
-                {
-                    validation.FixIt?.Invoke();
-                }
+                throw new System.InvalidOperationException($"OpenXR hand tracking features could not be enabled for {group}.");
             }
+        }
 
-            foreach (var validation in s_BuildValidationRulesAndroid)
+        /// <summary>Enables the required hand-tracking features for configured Standalone and Android targets.</summary>
+        public static void FixAllValidationIssues() => FixAllValidationIssues(null);
+
+        internal static void FixAllValidationIssues(Action<string> report)
+        {
+            foreach (BuildTargetGroup group in new[] { BuildTargetGroup.Standalone, BuildTargetGroup.Android })
             {
-                if (validation.CheckPredicate == null || !validation.CheckPredicate.Invoke())
+                if (FindSettings(group) != null && !AreFeaturesEnabled(group))
                 {
-                    validation.FixIt?.Invoke();
+                    EnableFeatures(group, report);
                 }
             }
         }

@@ -2,113 +2,53 @@
 // Licensed under the Apache License, Version 2.0
 // Modifications copyright (c) 2021-2026 MindPort GmbH
 
-using System;
 using System.IO;
-using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEditor.SceneTemplate;
 using UnityEngine.SceneManagement;
-using VRBuilder.Core.Configuration;
-using VRBuilder.Core.Editor.ProcessAssets;
-using VRBuilder.Core.Entities.Factories;
 
 namespace VRBuilder.Core.Editor.Setup
 {
-    /// <summary>
-    /// Helper class to setup scenes and processes.
-    /// </summary>
-    internal class SceneSetupUtils
+    /// <summary>Creates scene assets for the scene setup workflow.</summary>
+    internal static class SceneSetupUtils
     {
         public const string SceneDirectory = "Assets/Scenes";
 
-        /// <summary>
-        /// Creates and saves a new scene with given <paramref name="sceneName"/>.
-        /// </summary>
-        /// <param name="sceneName">Name of the scene.</param>
-        /// <param name="directory">Directory to save scene in.</param>
-        public static void CreateNewScene(string sceneName, string directory = SceneDirectory, string templatePath = "")
+        public static string GetScenePath(string sceneName)
         {
-            if (Directory.Exists(directory) == false)
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            if (string.IsNullOrEmpty(templatePath) == false)
-            {
-                SceneTemplateAsset templateAsset = AssetDatabase.LoadAssetAtPath<SceneTemplateAsset>(templatePath);
-
-                if (templateAsset != null)
-                {
-                    SceneTemplateService.Instantiate(templateAsset, false, $"{directory}/{sceneName}.unity");
-                    return;
-                }
-                else
-                {
-                    UnityEngine.Debug.LogError($"Scene template not found at {templatePath}. Creating default scene.");
-                    return;
-                }
-            }
-
-            Scene newScene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-            EditorSceneManager.SaveScene(newScene, $"{directory}/{sceneName}.unity");
-            EditorSceneManager.OpenScene($"{directory}/{sceneName}.unity");
+            return $"{SceneDirectory}/{sceneName}.unity";
         }
 
-        /// <summary>
-        /// Returns true if provided <paramref name="sceneName"/> exits in given <paramref name="directory"/>.
-        /// </summary>
-        public static bool SceneExists(string sceneName, string directory = SceneDirectory)
+        public static void EnsureScenePathAvailable(string scenePath)
         {
-            return File.Exists($"{directory}/{sceneName}.unity");
-        }
-
-        /// <summary>
-        /// Creates a new process for this scene.
-        /// </summary>
-        /// <param name="processName">Name of the process.</param>
-        public static void SetupProcess(string processName)
-        {
-            string errorMessage = null;
-            if (ProcessAssetUtils.DoesProcessAssetExist(processName) || ProcessAssetUtils.CanCreate(processName, out errorMessage))
+            if (File.Exists(scenePath) || Directory.Exists(scenePath) ||
+                File.Exists(scenePath + ".meta") || Directory.Exists(scenePath + ".meta"))
             {
-                if (ProcessAssetUtils.DoesProcessAssetExist(processName))
-                {
-                    ProcessAssetManager.Load(processName);
-                }
-                else
-                {
-                    ProcessAssetManager.Import(EntityFactory.CreateProcess(processName));
-                    AssetDatabase.Refresh();
-                }
-
-                SetProcessInCurrentScene(processName);
-            }
-
-            if (string.IsNullOrEmpty(errorMessage) == false)
-            {
-                UnityEngine.Debug.LogError(errorMessage);
-            }
-
-            try
-            {
-                EditorSceneManager.SaveScene(SceneManager.GetActiveScene());
-            }
-            catch (Exception ex)
-            {
-                UnityEngine.Debug.LogError(ex);
+                throw new IOException($"The target scene already exists at '{scenePath}'.");
             }
         }
 
-        /// <summary>
-        /// Sets the process with given <paramref name="processName"/> for the current scene.
-        /// </summary>
-        /// <param name="processName">Name of the process.</param>
-        public static void SetProcessInCurrentScene(string processName)
+        public static Scene CreateNewScene(string scenePath, SceneTemplateAsset template)
         {
-            RuntimeConfigurator.Instance.SetSelectedProcess(ProcessAssetUtils.GetProcessStreamingAssetPath(processName));
-            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
-            GlobalEditorHandler.SetCurrentProcess(processName);
-            GlobalEditorHandler.StartEditingProcess();
+            Directory.CreateDirectory(SceneDirectory);
+            EnsureScenePathAvailable(scenePath);
+
+            Scene scene;
+            if (template == null)
+            {
+                scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+                EnsureScenePathAvailable(scenePath);
+            }
+            else
+            {
+                scene = SceneTemplateService.Instantiate(template, false, scenePath)?.scene ?? default;
+            }
+
+            if (!scene.IsValid() || !EditorSceneManager.SaveScene(scene, scenePath))
+            {
+                throw new IOException($"Unity could not create scene '{scenePath}'.");
+            }
+            return scene;
         }
     }
 }

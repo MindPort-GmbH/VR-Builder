@@ -5,6 +5,7 @@ using UnityEngine.XR.Interaction.Toolkit.Filtering;
 using UnityEngine.XR.Interaction.Toolkit.Interactors;
 using VRBuilder.BasicInteraction.Properties;
 using VRBuilder.Core.Properties;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.XRInteraction.Interactables;
 
 namespace VRBuilder.XRInteraction.Properties
@@ -13,6 +14,7 @@ namespace VRBuilder.XRInteraction.Properties
     /// XR implementation of <see cref="ITouchableProperty"/>.
     /// </summary>
     [RequireComponent(typeof(InteractableObject), typeof(XRPokeFilter))]
+    [ProcessTypeKey("[VRB]Properties.Touchable")]
     public class TouchableProperty : LockableProperty, ITouchableProperty
     {
         [Header("Events")]
@@ -108,8 +110,20 @@ namespace VRBuilder.XRInteraction.Properties
             gameObject.GetComponent<Rigidbody>().isKinematic = true;
 
             PokeThresholdDatumProperty config = PokeFilter.pokeConfiguration;
-            config.Value.pokeDirection = PokeAxis.None;
-            config.Value.enablePokeAngleThreshold = false;
+            PokeThresholdData settings = config?.Value;
+            if (settings == null || settings.pokeDirection != PokeAxis.None || settings.enablePokeAngleThreshold)
+            {
+                // The filter's settings may come from an asset shared by other objects.
+                settings ??= new PokeThresholdData();
+                config = new PokeThresholdDatumProperty(new PokeThresholdData
+                {
+                    pokeDirection = PokeAxis.None,
+                    enablePokeAngleThreshold = false,
+                    interactionDepthOffset = settings.interactionDepthOffset,
+                    pokeAngleThreshold = settings.pokeAngleThreshold,
+                });
+            }
+
             PokeFilter.pokeConfiguration = config;
         }
 

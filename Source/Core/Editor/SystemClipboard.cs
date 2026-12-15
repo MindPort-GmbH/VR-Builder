@@ -2,10 +2,14 @@
 // Licensed under the Apache License, Version 2.0
 // Modifications copyright (c) 2021-2026 MindPort GmbH
 
+using System;
+using System.Collections.Generic;
 using System.Text;
 using UnityEditor;
 using VRBuilder.Core;
 using VRBuilder.Core.Editor.Configuration;
+using VRBuilder.Core.Serialization;
+using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.Core.Editor.Utils
 {
@@ -19,6 +23,33 @@ namespace VRBuilder.Core.Editor.Utils
         private static IEntity cachedEntityClipboardValue;
         private static bool hasCachedEntityClipboardValue;
         private static bool isEntityClipboardCacheInitialized;
+        private static readonly HashSet<string> loggedPefFallbacks = new HashSet<string>();
+
+        /// <summary>
+        /// True when the configured editor serializer is the V5 pef YAML serializer (plan W45, 7.6).
+        /// </summary>
+        public static bool UsesPef
+        {
+            get
+            {
+                IProcessSerializer serializer = EditorConfigurator.Instance.Serializer;
+                return serializer is ProcessSerializerV5 || (serializer != null && serializer.FileFormat == "yaml");
+            }
+        }
+
+        /// <summary>
+        /// Re-derives the placeholder flag of every step in <paramref name="process"/> from the behaviours and conditions it holds (plan W44, 7.6).
+        /// V4 has no placeholders and is left unchanged.
+        /// </summary>
+        public static void RefreshPlaceholderStates(IProcess process)
+        {
+            if (UsesPef == false)
+            {
+                return;
+            }
+
+            PefClipboard.RefreshPlaceholderStates(process);
+        }
 
         /// <summary>
         /// Tries to deserialize step from the system's copy buffer. Does not handle exceptions.
@@ -26,7 +57,31 @@ namespace VRBuilder.Core.Editor.Utils
         /// <returns>A new instance of step.</returns>
         public static IStep PasteStep()
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(EditorGUIUtility.systemCopyBuffer);
+            string text = EditorGUIUtility.systemCopyBuffer;
+            if (UsesPef)
+            {
+                IEntity entity = null;
+                try
+                {
+                    entity = PefClipboard.Read(text).Entity;
+                }
+                catch (Exception exception)
+                {
+                    LogPefFallback(exception);
+                }
+
+                if (entity is IStep pefStep)
+                {
+                    return EditorConfigurator.Instance.EntityCloner.Clone(pefStep);
+                }
+
+                if (entity != null)
+                {
+                    LogPefFallback("wrong entity kind", "The clipboard text holds a " + entity.GetType().Name + ", not a step.");
+                }
+            }
+
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
             IStep step = EditorConfigurator.Instance.Serializer.StepFromByteArray(bytes);
             return EditorConfigurator.Instance.EntityCloner.Clone(step);
         }
@@ -37,6 +92,12 @@ namespace VRBuilder.Core.Editor.Utils
         /// <param name="step">A step to serialize.</param>
         public static void CopyStep(IStep step)
         {
+            if (UsesPef)
+            {
+                EditorGUIUtility.systemCopyBuffer = PefClipboard.Write(step);
+                return;
+            }
+
             byte[] serialized = EditorConfigurator.Instance.Serializer.StepToByteArray(step);
             EditorGUIUtility.systemCopyBuffer = Encoding.UTF8.GetString(serialized);
         }
@@ -46,8 +107,7 @@ namespace VRBuilder.Core.Editor.Utils
         /// </summary>        
         public static IEntity PasteEntity()
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(EditorGUIUtility.systemCopyBuffer);
-            IEntity entity = EditorConfigurator.Instance.Serializer.EntityFromByteArray(bytes);
+            IEntity entity = ReadClipboardEntity();
             return EditorConfigurator.Instance.EntityCloner.Clone(entity);
         }
 
@@ -68,8 +128,16 @@ namespace VRBuilder.Core.Editor.Utils
         /// <param name="entity">Entity to serialize.</param>
         public static void CopyEntity(IEntity entity)
         {
-            byte[] serialized = EditorConfigurator.Instance.Serializer.EntityToByteArray(entity);
-            EditorGUIUtility.systemCopyBuffer = Encoding.UTF8.GetString(serialized);
+            if (UsesPef)
+            {
+                EditorGUIUtility.systemCopyBuffer = PefClipboard.Write(entity);
+            }
+            else
+            {
+                byte[] serialized = EditorConfigurator.Instance.Serializer.EntityToByteArray(entity);
+                EditorGUIUtility.systemCopyBuffer = Encoding.UTF8.GetString(serialized);
+            }
+
             InvalidateEntityClipboardCache();
         }
 
@@ -119,8 +187,7 @@ namespace VRBuilder.Core.Editor.Utils
 
             try
             {
-                byte[] bytes = Encoding.UTF8.GetBytes(currentClipboardContent);
-                cachedEntityClipboardValue = EditorConfigurator.Instance.Serializer.EntityFromByteArray(bytes);
+                cachedEntityClipboardValue = ReadClipboardEntity();
                 hasCachedEntityClipboardValue = cachedEntityClipboardValue != null;
             }
             catch
@@ -128,6 +195,56 @@ namespace VRBuilder.Core.Editor.Utils
                 cachedEntityClipboardValue = null;
                 hasCachedEntityClipboardValue = false;
             }
+        }
+
+        /// <summary>
+        /// Reads the clipboard as an entity: a pef fragment under V5, the configured serializer's JSON under V4. A failed V5 read uses the
+        /// JSON path instead of throwing through the editor (plan W45a).
+        /// </summary>
+        private static IEntity ReadClipboardEntity()
+        {
+            string text = EditorGUIUtility.systemCopyBuffer;
+            if (UsesPef)
+            {
+                try
+                {
+                    return PefClipboard.Read(text).Entity;
+                }
+                catch (Exception exception)
+                {
+                    LogPefFallback(exception);
+                }
+            }
+
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            return EditorConfigurator.Instance.Serializer.EntityFromByteArray(bytes);
+        }
+
+        /// <summary>
+        /// Logs a JSON fallback once per cause. Only the V5 path calls this, so V4 stays silent.
+        /// </summary>
+        private static void LogPefFallback(Exception exception)
+        {
+            LogPefFallback(exception.GetType().Name, exception.Message);
+        }
+
+        private static void LogPefFallback(string cause, string detail)
+        {
+            if (string.IsNullOrWhiteSpace(EditorGUIUtility.systemCopyBuffer))
+            {
+                return;
+            }
+
+            lock (loggedPefFallbacks)
+            {
+                if (loggedPefFallbacks.Add(cause) == false)
+                {
+                    return;
+                }
+            }
+
+            UnityEngine.Debug.LogWarning("Clipboard text was read with the JSON serializer, because the pef fragment could not be read ("
+                + cause + "): " + detail);
         }
 
         private static void InvalidateEntityClipboardCache()
