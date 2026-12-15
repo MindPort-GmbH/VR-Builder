@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine.UIElements;
-using VRBuilder.Core.Behaviors;
+using VRBuilder.Core.Editor.UI.GraphView.Instantiators;
 using VRBuilder.Core.Editor.UI.StepInspectorUITK.Tabs;
 
 namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers
@@ -14,6 +13,9 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers
     /// </summary>
     internal sealed class StepPanelBuildContext : IDisposable
     {
+        private static readonly Lazy<IReadOnlyList<IStepNodeInstantiator>> instantiators =
+            new Lazy<IReadOnlyList<IStepNodeInstantiator>>(StepNodeInstantiatorRegistry.CreateInstantiators);
+
         private readonly Func<string, IStepInspectorPanel> createPanel;
         private readonly Dictionary<string, IStepInspectorPanel> panelCache = new Dictionary<string, IStepInspectorPanel>();
         private Step.EntityData lastStep;
@@ -23,7 +25,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers
             this.createPanel = createPanel ?? throw new ArgumentNullException(nameof(createPanel));
         }
 
-        public VisualElement BuildPanel(string panelId, Step.EntityData step)
+        public VisualElement BuildPanel(string panelId, Step.EntityData step, string stepType = null)
         {
             if (step == null)
             {
@@ -36,11 +38,9 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers
                 return null;
             }
 
-            // Control-flow nodes configure their execution paths in the graph, not in these panels.
-            if ((panelId == PanelIds.Behaviors || panelId == PanelIds.Transitions) &&
-                step.Behaviors.Data.Behaviors.Any(behavior =>
-                    behavior is ExecuteChapterBehavior || behavior is ExecuteChaptersBehavior ||
-                    behavior is GoToChapterBehavior))
+            if (string.IsNullOrEmpty(stepType) == false &&
+                StepNodeInstantiatorRegistry.Find(instantiators.Value, stepType) is IStepInspectorPanelVisibility visibility &&
+                visibility.IsPanelVisible(panelId) == false)
             {
                 return new VisualElement();
             }

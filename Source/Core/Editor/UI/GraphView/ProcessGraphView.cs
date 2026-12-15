@@ -14,7 +14,6 @@ using VRBuilder.Core.Editor.UI.GraphView.Nodes;
 using VRBuilder.Core.Editor.UndoRedo;
 using VRBuilder.Core.Entities.Factories;
 using VRBuilder.Core.Serialization;
-using static UnityEditor.TypeCache;
 
 namespace VRBuilder.Core.Editor.UI.GraphView
 {
@@ -26,7 +25,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
         private Vector2 defaultViewTransform = new Vector2(400, 100);
         private IChapter currentChapter;
         private ProcessGraphNode entryNode;
-        private List<IStepNodeInstantiator> instantiators = new List<IStepNodeInstantiator>();
+        private readonly IReadOnlyList<IStepNodeInstantiator> instantiators;
 
         /// <summary>
         /// Max zoom level ot the Process Graph View
@@ -51,7 +50,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             Insert(0, grid);
             grid.StretchToParentSize();
 
-            SetupInstantiators();
+            instantiators = StepNodeInstantiatorRegistry.CreateInstantiators();
 
             graphViewChanged += OnGraphChanged;
             serializeGraphElements += OnElementsSerialized;
@@ -64,7 +63,6 @@ namespace VRBuilder.Core.Editor.UI.GraphView
             ProcessGraphNode node = nodes.OfType<ProcessGraphNode>().FirstOrDefault(candidate => candidate.EntryPoint == step);
             if (node == null) return;
             ClearSelection();
-            // Composite nodes intentionally clear the inspector through their OnSelected callback.
             AddToSelection(node);
             currentChapter.ChapterMetadata.LastSelectedStep = step;
             // New chapter nodes have no measured geometry until the next layout pass.
@@ -91,15 +89,6 @@ namespace VRBuilder.Core.Editor.UI.GraphView
                 UpdateViewTransform(new Vector3(offset.x, offset.y, 0), scale);
                 finished = true;
             }).Every(16).Until(() => finished);
-        }
-
-        private void SetupInstantiators()
-        {
-            TypeCollection instantiatorTypes = GetTypesDerivedFrom<IStepNodeInstantiator>();
-            foreach (Type instantiatorType in instantiatorTypes)
-            {
-                instantiators.Add((IStepNodeInstantiator)Activator.CreateInstance(instantiatorType));
-            }
         }
 
         /// <summary>
@@ -762,7 +751,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView
                 step.StepMetadata.StepType = "default";
             }
 
-            IStepNodeInstantiator instantiator = instantiators.FirstOrDefault(i => i.StepType == step.StepMetadata.StepType);
+            IStepNodeInstantiator instantiator = StepNodeInstantiatorRegistry.Find(instantiators, step.StepMetadata.StepType);
 
             if (instantiator == null)
             {
