@@ -1,16 +1,16 @@
 using System;
 using UnityEditor;
 using UnityEngine;
+using VRBuilder.Core.Editor.Settings;
 
 namespace VRBuilder.Core.Editor.UI.ProjectSettings
 {
     /// <summary>
-    /// Project Settings entry that lets the user switch between the legacy IMGUI
-    /// Step Inspector and the new UI Toolkit panels.
+    /// Process authoring settings for the Process Editor and Step Inspector.
     /// </summary>
     public class StepInspectorModeSection : IProjectSettingsSection
     {
-        public string Title => "Step Inspector";
+        public string Title => "Process Authoring";
 
         public Type TargetPageProvider => typeof(BuilderPageProvider);
 
@@ -18,6 +18,12 @@ namespace VRBuilder.Core.Editor.UI.ProjectSettings
 
         public void OnGUI(string searchContext)
         {
+            BuilderProjectSettings projectSettings = BuilderProjectSettings.Load();
+            projectSettings.ShowNodeDescriptions = GUILayout.Toggle(
+                projectSettings.ShowNodeDescriptions,
+                "Show node descriptions in the Process Editor",
+                BuilderEditorStyles.Toggle);
+
             EditorGUI.BeginChangeCheck();
 
             bool useUITK = GUILayout.Toggle(
