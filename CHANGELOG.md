@@ -3,7 +3,7 @@
 **v5.11.0 (2026/12/15 - Current)**
 
 *[Added]*
-- You can create and edit processes and set up scene elements such as snap zones and teleportation anchors using your AI agent. Currently the Unity Pipeline is supported. Run `unity status` to check the connection to the open unity project. Then run `unity command --query vrb` to summarize what VR Builder AI Adapter can do. This feature is experimental!
+- Added an experimental Unity Editor API for authoring tools to create and edit VR Builder processes and configure scene elements such as snap zones and teleportation anchors. A batch of process edits can be undone in one step.
 - Use **Search Process** to find steps by name, description, behavior, transition or condition. Open a result to jump straight to the step, including steps in nested groups.
 - When the open process changes on disk, the Process Editor asks whether to reload the file or save your open edits over the external changes.
 - Open VR Builder Settings directly from **Window > VR Builder > Settings**.
