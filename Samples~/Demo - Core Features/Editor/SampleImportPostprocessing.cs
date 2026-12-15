@@ -49,10 +49,7 @@ namespace VRBuilder.Samples.HandsInteraction.Editor
                 }
 
                 string sampleRootPath = candidateRoots[0];
-                if (!SampleImportPostprocessingUtility.IsSampleImportedFlagSet(sampleRootPath))
-                {
-                    SampleImportPostprocessingUtility.InitiateImportPostprocessing(sampleRootPath, sampleFolderName, processFileName, demoSceneName, packageProcessRoot, packageProcessDestination, () => { });
-                }
+                SampleImportPostprocessingUtility.InitiateImportPostprocessing(sampleRootPath, sampleFolderName, processFileName, demoSceneName, packageProcessRoot, packageProcessDestination, () => { });
             }
             catch (Exception ex)
             {
