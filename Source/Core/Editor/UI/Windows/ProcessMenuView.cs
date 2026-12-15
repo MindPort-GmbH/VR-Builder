@@ -8,6 +8,7 @@ using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Editor.Configuration;
+using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.ProcessValidation;
 using VRBuilder.Core.Editor.UndoRedo;
 using VRBuilder.Core.Entities.Factories;
@@ -103,7 +104,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
         {
             get
             {
-                return Process.Data.Chapters[activeChapter];
+                return Process?.Data.Chapters.ElementAtOrDefault(activeChapter);
             }
         }
         #endregion

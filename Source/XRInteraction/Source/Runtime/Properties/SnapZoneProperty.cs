@@ -5,6 +5,7 @@ using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using VRBuilder.BasicInteraction.Properties;
 using VRBuilder.Core.Configuration.Modes;
 using VRBuilder.Core.Properties;
+using VRBuilder.Core.Serialization.Pef;
 using VRBuilder.XRInteraction.Interactors;
 
 namespace VRBuilder.XRInteraction.Properties
@@ -13,6 +14,7 @@ namespace VRBuilder.XRInteraction.Properties
     /// XR implementation of <see cref="ISnapZoneProperty"/>.
     /// </summary>
     [RequireComponent(typeof(SnapZone))]
+    [ProcessTypeKey("[VRB]Properties.SnapZone")]
     public class SnapZoneProperty : LockableProperty, ISnapZoneProperty
     {
         [Header("Events")]

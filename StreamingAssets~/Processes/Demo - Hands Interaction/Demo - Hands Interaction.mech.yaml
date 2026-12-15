@@ -1,0 +1,153 @@
+format: pef-mechanics
+version: 2
+process:
+  id: 934dfbde-c011-452a-bb78-502353d54910
+  name: Demo - Hands Interaction
+  startChapter: df3020a8-0cd7-4408-b137-acc05df0eb1a
+  chapters:
+    - id: df3020a8-0cd7-4408-b137-acc05df0eb1a
+      name: Chapter 1
+      startStep: 5729ecb1-cd26-4c10-ae02-ada86387aff6
+      steps:
+        - id: 5729ecb1-cd26-4c10-ae02-ada86387aff6
+          name: Welcome
+          behaviors:
+            - id: 65998a08-254b-4473-834c-6a238140b23e
+              type: "[VRB]Behaviors.PlayAudio"
+              name: Play audio on activation
+              params:
+                AudioData:
+                  Type: "[VRB]Audio.TextToSpeech"
+                  Text: Welcome to the VR Builder Hands Interaction Demo
+                  Speaker: ""
+                ExecutionStages: Activation
+                Volume: 1.0
+          transitions:
+            - id: 5f38736a-df59-48aa-82ca-27cd4a64e69b
+              to: 2c35809a-9b2a-43a3-8733-bed30af3ecf6
+              conditions: []
+        - id: bc06d025-157d-4517-b956-ccfae3cb8a78
+          name: Grab the cube
+          behaviors:
+            - id: 50d01f02-ff2d-4721-8ae0-277ac1500cb0
+              type: "[VRB]Behaviors.PlayAudio"
+              name: Play audio on activation
+              params:
+                AudioData:
+                  Type: "[VRB]Audio.TextToSpeech"
+                  Text: Grab the cube on your left and throw it away.
+                  Speaker: ""
+                ExecutionStages: Activation
+                Volume: 1.0
+          transitions:
+            - id: a9cb1683-ac7e-4d30-9aab-550c27c1136e
+              to: 613503f1-4214-4cd5-9641-bf760ad7aa5a
+              conditions:
+                - id: bfde840e-339b-4eb2-928b-ee05aa193910
+                  type: "[VRB]Conditions.Grabbed"
+                  name: Grab 0 objects
+                  params:
+                    KeepUnlocked: true
+                    Targets:
+                      - 7ff6cf8e-e220-436a-9c62-14af36ba6e4e
+        - id: 67380bd3-3d34-4099-a588-b419cdd3e19c
+          name: Show Play Ground
+          behaviors:
+            - id: 9357d4b6-3bf5-4e19-a85c-9e80798cb4bf
+              type: "[VRB]Behaviors.PlayAudio"
+              name: Play audio on activation
+              params:
+                AudioData:
+                  Type: "[VRB]Audio.TextToSpeech"
+                  Text: This concludes our demo process. Feel free to play around with the just spawned objects.
+                  Speaker: ""
+                ExecutionStages: Activation
+                Volume: 1.0
+            - id: df3f7465-764c-4fa9-bb1e-1d3100b4467c
+              type: "[VRB]Behaviors.SetObjectsEnabled"
+              name: Enable 0 objects
+              params:
+                TargetObjects:
+                  - 52fbffae-98cf-47e1-ad77-f6f855249289
+                SetEnabled: true
+                RevertOnDeactivation: false
+          transitions:
+            - id: 2b6b6f1e-e13a-4561-a946-2565e031a40a
+              conditions: []
+        - id: 613503f1-4214-4cd5-9641-bf760ad7aa5a
+          name: Release the cube
+          behaviors: []
+          transitions:
+            - id: 956aa365-7dc3-43bd-ba43-63273dbfea06
+              to: 595943cc-cf16-482d-b73d-5863b87e62c3
+              conditions:
+                - id: 8ef23807-5cc3-4a96-ac16-4b0761dd3150
+                  type: "[VRB]Conditions.Released"
+                  name: Release 0 objects
+                  params:
+                    KeepUnlocked: true
+                    GrabbableProperties:
+                      - 7ff6cf8e-e220-436a-9c62-14af36ba6e4e
+        - id: 2c35809a-9b2a-43a3-8733-bed30af3ecf6
+          name: Grab tabel handle
+          behaviors:
+            - id: e518c594-f4c7-4499-897e-5c1014c081e4
+              type: "[VRB]Behaviors.PlayAudio"
+              name: Play audio on activation
+              params:
+                AudioData:
+                  Type: "[VRB]Audio.TextToSpeech"
+                  Text: Grab the table handle and adjust the table to your needs
+                  Speaker: ""
+                ExecutionStages: Activation
+                Volume: 1.0
+          transitions:
+            - id: 6a12e853-4564-431c-9e67-11dd40a9d228
+              to: d7ae040f-0cf5-4dd3-a811-540fc76f9ee8
+              conditions:
+                - id: d2940d00-e0bf-479a-afe2-96a8f95e5646
+                  type: "[VRB]Conditions.Grabbed"
+                  name: Grab 0 objects
+                  params:
+                    KeepUnlocked: true
+                    Targets:
+                      - 775dcde9-a6aa-4c4d-bd93-4edcbfcd6ace
+        - id: d7ae040f-0cf5-4dd3-a811-540fc76f9ee8
+          name: Release the table handle
+          behaviors: []
+          transitions:
+            - id: 68512588-bf7e-4085-9def-9f9c10cabd7b
+              to: bc06d025-157d-4517-b956-ccfae3cb8a78
+              conditions:
+                - id: f4bd9d74-9ce0-47e7-bade-8e6816af92de
+                  type: "[VRB]Conditions.Released"
+                  name: Release 0 objects
+                  params:
+                    KeepUnlocked: true
+                    GrabbableProperties:
+                      - 775dcde9-a6aa-4c4d-bd93-4edcbfcd6ace
+        - id: 595943cc-cf16-482d-b73d-5863b87e62c3
+          name: Snap Socket
+          behaviors:
+            - id: 5f0c7e36-97bb-499e-808c-b32f987ef06c
+              type: "[VRB]Behaviors.PlayAudio"
+              name: Play audio on activation
+              params:
+                AudioData:
+                  Type: "[VRB]Audio.TextToSpeech"
+                  Text: Snap the box on your right into the socket.
+                  Speaker: ""
+                ExecutionStages: Activation
+                Volume: 1.0
+          transitions:
+            - id: 0bd9ea34-5696-46cf-9718-5e0c7a568ae8
+              to: 67380bd3-3d34-4099-a588-b419cdd3e19c
+              conditions:
+                - id: ca270208-0465-479e-a134-4bc27a03f792
+                  type: "[VRB]Conditions.Snapped"
+                  name: Snap 0 objects in [NULL]
+                  params:
+                    TargetObjects:
+                      - d2d55395-269f-46c0-aa0c-755bde702808
+                    TargetSnapZone:
+                      - 3c2396bd-db9a-4759-b15b-4db93478d737

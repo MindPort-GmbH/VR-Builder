@@ -30,6 +30,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Nodes
         {
             title = step.Data.Name;
             this.step = step;
+            style.minWidth = MinimumStepWidth;
 
             Port inputPort = CreatePort(Direction.Input, Port.Capacity.Multi);
             inputPort.portName = "";

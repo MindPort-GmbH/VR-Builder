@@ -18,7 +18,7 @@ namespace VRBuilder.Samples.HandsInteraction.Editor
         private const string demoSceneName = "VR Builder - Hands Interaction Demo";
         private const string sampleRootPrefix = "Assets/Samples/VR Builder";
         private const string sampleFolderName = "Demo - Hands Interaction";
-        private const string processFileName = "Demo - Hands Interaction.json";
+        private const string processFileName = "Demo - Hands Interaction.mech.yaml";
         private const string packageProcessRoot = "Packages/co.mindport.vrbuilder.core/StreamingAssets~/Processes/" + sampleFolderName;
         private const string packageProcessDestination = "Assets/StreamingAssets/Processes/" + sampleFolderName;
 

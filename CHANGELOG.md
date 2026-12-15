@@ -1,5 +1,17 @@
 # Changelog - VR Builder
 
+**Unreleased**
+
+*[Added]*
+- V5 YAML process format: processes are saved as `Name.mech.yaml` (mechanics), `Name.layout.yaml` (graph layout) and `Name.user.yaml` (per-user positions). Processes in the old JSON format still load and are written as YAML on the next save.
+- Sample processes and the Core Features / Hands Interaction demos now ship as YAML. The process import menu accepts `.yaml` files.
+- Behaviour, condition and lockable-property types in BasicInteraction and XRInteraction now declare `[ProcessTypeKey]` type keys. Saving a process that holds a type without a type key is refused, with an error naming the affected types.
+
+*[Changed]*
+- V5 YAML is now the default serializer in the editor. Custom editor configurations that must keep JSON can override `Serializer` with `NewtonsoftJsonProcessSerializerV4`.
+- Editor copy/paste and cloning use YAML fragments with a JSON fallback. Step placeholder flags are re-derived only under V5.
+- Renaming a process moves only the V5-owned files; JSON files and manifests keep their names. The process watcher detects external changes by path and content hash.
+
 **v5.10.0 (2026/09/18 - Current)**
 
 *[Changed]*

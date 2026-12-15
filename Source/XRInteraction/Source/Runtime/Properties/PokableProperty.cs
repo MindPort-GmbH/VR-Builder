@@ -5,6 +5,7 @@ using UnityEngine.XR.Interaction.Toolkit.Filtering;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 using VRBuilder.BasicInteraction.Properties;
 using VRBuilder.Core.Properties;
+using VRBuilder.Core.Serialization.Pef;
 
 namespace VRBuilder.XRInteraction.Properties
 {
@@ -12,6 +13,7 @@ namespace VRBuilder.XRInteraction.Properties
     /// Reads poke depth from XRPokeFilter's pokeStateData every frame.
     /// </summary>
     [RequireComponent(typeof(XRSimpleInteractable), typeof(XRPokeFilter))]
+    [ProcessTypeKey("[VRB]Properties.Pokable")]
     public class PokableProperty : LockableProperty, IPokableProperty
     {
         [Header("Events")]
