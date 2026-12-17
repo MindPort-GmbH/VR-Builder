@@ -1,13 +1,20 @@
 using UnityEngine.UIElements;
 using VRBuilder.Core.Editor.UI.GraphView.Nodes;
+using VRBuilder.Core.Editor.UI.StepInspectorUITK.Tabs;
 
 namespace VRBuilder.Core.Editor.UI.GraphView.Instantiators
 {
     /// <summary>
     /// Instantiator for the Step Group node.
     /// </summary>
-    public class StepGroupNodeInstantiator : IStepNodeInstantiator
+    public class StepGroupNodeInstantiator : IStepNodeInstantiator, IStepInspectorPanelVisibility
     {
+        /// <inheritdoc/>
+        public bool IsPanelVisible(string panelId)
+        {
+            return panelId != PanelIds.Behaviors && panelId != PanelIds.Transitions;
+        }
+
         /// <inheritdoc/>
         public string Name => "Step Group";
 

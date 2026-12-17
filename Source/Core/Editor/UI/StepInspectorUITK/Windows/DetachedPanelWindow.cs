@@ -589,7 +589,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Windows
             {
                 return BuildCenteredMessage("Select a step in the Process Editor.");
             }
-            VisualElement panelBody = GetPanelBuildContext().BuildPanel(panelId, entityData);
+            VisualElement panelBody = GetPanelBuildContext().BuildPanel(panelId, entityData, step.StepMetadata?.StepType);
             if (panelBody == null)
             {
                 return new Label($"(no content for panel '{panelId}')");
