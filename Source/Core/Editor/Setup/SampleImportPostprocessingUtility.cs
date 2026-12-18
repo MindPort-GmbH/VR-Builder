@@ -7,6 +7,7 @@ using UnityEditor.Localization.Plugins.XLIFF.V12;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using VRBuilder.Core.Serialization.Pef;
+using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace VRBuilder.Core.Editor.Setup
 {
@@ -65,35 +66,41 @@ namespace VRBuilder.Core.Editor.Setup
 
         public static void InitiateImportPostprocessing(string sampleRootPath, string sampleName, string processFileName, string demoSceneName, string packageProcessRoot, string packageProcessDestination, Action fixValidationIssues)
         {
-            bool success = CopyProcessFile(processFileName, packageProcessRoot, packageProcessDestination);
-            TryCreateSampleImportedFlag(sampleName, sampleRootPath);
-            if (success)
+            if (!TryCopyMissingProcessFiles(processFileName, packageProcessRoot, packageProcessDestination, out int copiedFileCount))
             {
-                SessionState.SetBool(openSceneAfterReloadFlagKey, true);
-                SessionState.SetString(openSceneAfterReloadNameKey, demoSceneName);
-                SessionState.SetString(openSceneAfterReloadsSampleRootPathKey, sampleRootPath);
-
-
-                FixAllIssuesSafely(fixValidationIssues, () => OpenSampleSceneSafely(demoSceneName, sampleRootPath));
+                return;
             }
+
+            if (copiedFileCount == 0 && IsSampleImportedFlagSet(sampleRootPath))
+            {
+                return;
+            }
+
+            TryCreateSampleImportedFlag(sampleName, sampleRootPath);
+
+            SessionState.SetBool(openSceneAfterReloadFlagKey, true);
+            SessionState.SetString(openSceneAfterReloadNameKey, demoSceneName);
+            SessionState.SetString(openSceneAfterReloadsSampleRootPathKey, sampleRootPath);
+
+            FixAllIssuesSafely(fixValidationIssues, () => OpenSampleSceneSafely(demoSceneName, sampleRootPath));
         }
 
-        private static bool CopyProcessFile(string processFileName, string packageProcessRoot, string packageProcessDestination)
+        private static bool TryCopyMissingProcessFiles(string processFileName, string packageProcessRoot, string packageProcessDestination, out int copiedFileCount)
         {
+            copiedFileCount = 0;
             try
             {
-                // Resolve paths.
-                string sourceRootPath = NormalizeAssetPath(Path.Combine(packageProcessRoot, processFileName));
+                string sourceDirectory = ResolvePackageDirectory(packageProcessRoot);
+                string sourceRootPath = Path.Combine(sourceDirectory, processFileName);
                 string destinationFolder = NormalizeAssetPath(packageProcessDestination);
 
-                // Validate source exists.
                 if (!File.Exists(sourceRootPath))
                 {
                     UnityEngine.Debug.LogError($"[VR Builder - Sample Import] '{processFileName}' not found at '{sourceRootPath}'.");
                     return false;
                 }
 
-                List<string> fileNames = GetProcessFileNamesToCopy(processFileName, sourceRootPath, packageProcessRoot, out string copyError);
+                List<string> fileNames = GetProcessFileNamesToCopy(processFileName, sourceRootPath, sourceDirectory, out string copyError);
                 if (fileNames == null)
                 {
                     UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Cannot copy process '{processFileName}': {copyError}");
@@ -102,29 +109,53 @@ namespace VRBuilder.Core.Editor.Setup
 
                 foreach (string fileName in fileNames)
                 {
-                    string sourcePath = NormalizeAssetPath(Path.Combine(packageProcessRoot, fileName));
                     string destinationPath = NormalizeAssetPath(Path.Combine(destinationFolder, fileName));
-
-                    if (!TryCopyOverrideFile(sourcePath, destinationPath, out string error))
+                    if (File.Exists(destinationPath))
                     {
-                        UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Copy failed from '{sourcePath}' to '{destinationPath}' copyError {error}.");
-                        return false;
+                        continue;
                     }
 
+                    Directory.CreateDirectory(destinationFolder);
+                    File.Copy(Path.Combine(sourceDirectory, fileName), destinationPath);
                     AssetDatabase.ImportAsset(destinationPath, ImportAssetOptions.ForceUpdate);
+                    copiedFileCount++;
                 }
 
-                AssetDatabase.SaveAssets();
+                if (copiedFileCount > 0)
+                {
+                    AssetDatabase.SaveAssets();
+                    UnityEngine.Debug.Log($"[VR Builder - Sample Import] Copied {copiedFileCount} process file(s) to '{destinationFolder}'.");
+                }
 
-                UnityEngine.Debug.Log($"[VR Builder - Sample Import] Copied {fileNames.Count} process file(s) to '{destinationFolder}'.");
                 return true;
             }
             catch (Exception ex)
             {
-                UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Exception while copying process file: {ex}");
+                UnityEngine.Debug.LogError($"[VR Builder - Sample Import] Failed to copy '{processFileName}' to '{packageProcessDestination}': {ex}");
                 return false;
             }
         }
+
+        private static string ResolvePackageDirectory(string directory)
+        {
+            const string packagePrefix = "Packages/";
+            string assetPath = NormalizeAssetPath(directory);
+            if (!assetPath.StartsWith(packagePrefix, StringComparison.Ordinal))
+            {
+                return assetPath;
+            }
+
+            int directoryStart = assetPath.IndexOf('/', packagePrefix.Length);
+            string packagePath = directoryStart < 0 ? assetPath : assetPath.Substring(0, directoryStart);
+            PackageInfo package = PackageInfo.FindForAssetPath($"{packagePath}/package.json");
+            if (string.IsNullOrEmpty(package?.resolvedPath))
+            {
+                return assetPath;
+            }
+
+            return directoryStart < 0 ? package.resolvedPath : Path.Combine(package.resolvedPath, assetPath.Substring(directoryStart + 1));
+        }
+
 
         /// <summary>
         /// Returns the process files to copy. V4 JSON processes stay a single file; a V5 YAML root brings its layout
@@ -143,7 +174,7 @@ namespace VRBuilder.Core.Editor.Setup
             List<string> fileNames = PefProcessFileNames.SampleCopyFileNames(
                 rootFileName,
                 rootBytes,
-                name => File.Exists(NormalizeAssetPath(Path.Combine(packageProcessRoot, name))),
+                name => File.Exists(Path.Combine(packageProcessRoot, name)),
                 out error);
 
             if (fileNames == null)
