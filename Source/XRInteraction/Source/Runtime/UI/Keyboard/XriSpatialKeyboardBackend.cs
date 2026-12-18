@@ -24,6 +24,17 @@ namespace VRBuilder.XRInteraction.UI.Keyboard
     [DisallowMultipleComponent]
     public class XriSpatialKeyboardBackend : MonoBehaviour, IKeyboardBackend
     {
+#if UNITY_EDITOR
+        /// <summary>Finds global keyboard managers under a scene or prefab root for editor setup.</summary>
+        public static MonoBehaviour[] FindGlobalManagers(GameObject root) =>
+            root.GetComponentsInChildren<GlobalNonNativeKeyboard>(true);
+
+        /// <summary>Checks that a global manager references a keyboard.</summary>
+        public static bool HasGlobalKeyboard(MonoBehaviour manager) =>
+            manager is GlobalNonNativeKeyboard global && (global.keyboard != null
+                || (global.keyboardPrefab != null && global.keyboardPrefab.GetComponent<XRKeyboard>() != null));
+#endif
+
         private static readonly FieldInfo CaretFieldInfo = typeof(XRKeyboard).GetField("m_CaretPosition", BindingFlags.Instance | BindingFlags.NonPublic);
 
         [SerializeField]

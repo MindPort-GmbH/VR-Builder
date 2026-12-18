@@ -8,6 +8,7 @@ using UnityEditor;
 using UnityEngine;
 using VRBuilder.Core.Behaviors;
 using VRBuilder.Core.Editor.Configuration;
+using VRBuilder.Core.Editor.ProcessAssets;
 using VRBuilder.Core.Editor.ProcessValidation;
 using VRBuilder.Core.Editor.UndoRedo;
 using VRBuilder.Core.Entities.Factories;
@@ -103,7 +104,7 @@ namespace VRBuilder.Core.Editor.UI.Windows
         {
             get
             {
-                return Process.Data.Chapters[activeChapter];
+                return Process?.Data.Chapters.ElementAtOrDefault(activeChapter);
             }
         }
         #endregion
@@ -134,6 +135,15 @@ namespace VRBuilder.Core.Editor.UI.Windows
             {
                 LoadIcons();
             }
+        }
+
+        /// <summary>Synchronizes the highlighted root chapter without requesting navigation again.</summary>
+        internal void SynchronizeChapterSelection(IChapter chapter)
+        {
+            int index = Process?.Data.Chapters.IndexOf(chapter) ?? -1;
+            if (index < 0 || index == activeChapter) return;
+            activeChapter = index;
+            ParentWindow?.Repaint();
         }
 
         public void Reset()

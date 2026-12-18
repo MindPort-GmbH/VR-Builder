@@ -1,6 +1,26 @@
 # Changelog - VR Builder
 
-**v5.10.0 (2026/09/18 - Current)**
+**v5.11.0 (2026/12/15 - Current)**
+
+*[Added]*
+- Added an experimental Unity Editor API for authoring tools to create and edit VR Builder processes and configure scene elements such as snap zones and teleportation anchors. A batch of process edits can be undone in one step.
+- Use **Search Process** to find steps by name, description, behavior, transition or condition. Open a result to jump straight to the step, including steps in nested groups.
+- When the open process changes on disk, the Process Editor asks whether to reload the file or save your open edits over the external changes.
+- Open VR Builder Settings directly from **Window > VR Builder > Settings**.
+
+*[Changed]*
+- The Process Editor now saves processes as readable YAML, with separate files for process logic, the shared graph layout and your personal view settings. This makes changes easier to review in version control. Existing JSON processes still open and convert to YAML when saved.
+- Use **Tools > VR Builder > Developer > Import Process** to import a `.mech.yaml` process. The Core Features and Hands Interaction demos now ship with YAML process files.
+- The Scene Setup Wizard checks prerequisites before changing the scene. It can import the XR Interaction Toolkit Spatial Keyboard sample when you enable keyboard support. When you enable hand tracking on Standalone or Android, the wizard activates and verifies the OpenXR loader for that build target.
+
+*[Fixed]*
+- Interaction simulation and temporary rig overrides reset between Play Mode sessions when Reload Domain is disabled.
+- Switching processes preserves Unity's undo history for other editor changes.
+- Changes to the selected process's localization table now save while the Process Editor is closed.
+- Creating a snap zone for another object with the same name preserves existing highlight prefabs.
+- Setting up a touchable object preserves shared poke settings used by other objects.
+
+**v5.10.0 (2026/09/18)**
 
 *[Changed]*
 - Significantly improved process runtime performance.

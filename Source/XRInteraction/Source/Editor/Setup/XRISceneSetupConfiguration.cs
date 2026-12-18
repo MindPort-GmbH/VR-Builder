@@ -50,15 +50,26 @@ namespace VRBuilder.XRInteraction.Editor.Setup
                 "Use hand tracking (OpenXR)",
                 typeof(bool),
                 false,
-                "If enabled, a rig supporting hand tracking will be added to the scene and OpenXR will be configured accordingly. This option is disabled if the OpenXR package is not present.",
-                IsOpenXRMissing,
-                HandTrackingChangedCallback));
+                "If enabled, a rig supporting hand tracking will be added to the scene and OpenXR will be configured accordingly. The project must have OpenXR and XR Plug-in Management settings for Standalone or Android.",
+                IsOpenXRUnavailable,
+                HandTrackingChangedCallback)
+            {
+#if OPENXR_AVAILABLE
+                ApplyWithReporting = (value, report) =>
+                {
+                    if (value is true)
+                    {
+                        EnableOpenXRHandSettings.FixIssues(report);
+                    }
+                },
+#endif
+            });
 
             customSettings.Add(XRInteractionComponentConfiguration.UseSpatialKeyboardKey, new SceneSetupParameter(
                 "Add XR spatial keyboard support",
                 typeof(bool),
                 false,
-                "If enabled, a spatial keyboard working with UI Toolkit is setup in the scene. The keyboard is based on the XRI Spatial Keyboard sample. This option is disabled if the sample is not present.",
+                "If enabled, a spatial keyboard working with UI Toolkit is setup in the scene. The keyboard is based on the XRI Spatial Keyboard sample. The wizard can import the Spatial Keyboard sample when it is available in XR Interaction Toolkit.",
                 IsSpatialKeyboardSampleMissing,
                 null));
         }
@@ -73,10 +84,10 @@ namespace VRBuilder.XRInteraction.Editor.Setup
             }
         }
 
-        private static bool IsOpenXRMissing()
+        private static bool IsOpenXRUnavailable()
         {
 #if OPENXR_AVAILABLE
-            return false;
+            return !EnableOpenXRHandSettings.CanConfigureActiveTarget();
 #else
             return true;
 #endif

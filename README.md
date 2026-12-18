@@ -49,6 +49,8 @@ Several of them are provided in this vr builder core version already.
 Our [Pro package](https://www.mindport.co/vr-builder/get-vr-builder) or [paid partner add-ons](https://www.mindport.co/vr-builder#partner-add-ons) offers more features, such as **guidance**, **animations**, **states & data**, **tracking & feedback** and **additional behaviors and conditions**.
 **Since VR Builder is open source, you can always write your own behaviors and conditions as well.**
 
+Processes are stored as readable YAML files: `*.mech.yaml` holds the mechanics (steps, transitions, behaviors and conditions), `*.layout.yaml` holds the graph layout, and `*.user.yaml` holds each user's editor positions. Processes saved by older versions in JSON still load, and are converted to YAML the next time you save them. The `*.user.yaml` files and backup files are safe to ignore in version control.
+
 Behaviors and conditions can interact only with *process scene objects*.
 These are Unity game objects with a `Process Scene Object` component.
 Their capabilities are defined by *scene object properties*.

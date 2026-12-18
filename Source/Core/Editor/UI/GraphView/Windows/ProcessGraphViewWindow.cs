@@ -44,7 +44,9 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
 
         private VisualElement noProcessWarning;
         private bool isFileChanged;
+        private DateTime lastFileChange;
         private object lockObject = new object();
+        private IVisualElementScheduledItem pendingStepNavigation;
 
         private void CreateGUI()
         {
@@ -68,6 +70,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             noProcessWarning = CreateMissingProcessWarning();
 
             ProcessAssetManager.ExternalFileChange += OnExternalFileChange;
+            EditorApplication.update += PromptForExternalFileChange;
 
             GlobalEditorHandler.ProcessWindowOpened(this);
         }
@@ -75,24 +78,68 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
         private void OnGUI()
         {
             SetTabName();
+        }
 
-            if (isFileChanged)
+        private void PromptForExternalFileChange()
+        {
+            bool shouldPrompt;
+            lock (lockObject)
             {
-                lock (lockObject)
+                shouldPrompt = isFileChanged && DateTime.UtcNow - lastFileChange >= TimeSpan.FromMilliseconds(200);
+                if (shouldPrompt)
                 {
                     isFileChanged = false;
                 }
+            }
 
-                if (EditorUtility.DisplayDialog("Process data mismatch", "The process on disk has differences from the one in the editor, do you want to reload it?\nDoing so will discard any unsaved changes to the process.", "Load from disk", "Keep current"))
+            if (!shouldPrompt)
+            {
+                return;
+            }
+
+            bool hasExternalChange;
+            try
+            {
+                hasExternalChange = ProcessAssetManager.HasExternalFileChange();
+            }
+            catch (System.IO.IOException)
+            {
+                lock (lockObject)
                 {
-                    GlobalEditorHandler.SetCurrentProcess(EditorPrefs.GetString(GlobalEditorHandler.LastEditedProcessNameKey));
+                    isFileChanged = true;
+                    lastFileChange = DateTime.UtcNow;
                 }
+                return;
+            }
+
+            if (!hasExternalChange)
+            {
+                return;
+            }
+
+            string dialogTitle = "External process file change";
+            string dialogMessage = "A process file was changed outside The VR Builder Process Editor. Reload the process from disk?\n Reloading discards unsaved edits. Saving the current process will overwrite the external change.";
+            string reloadButton = "Reload from disk";
+            string saveButton = "Save open process";
+
+            if (EditorUtility.DisplayDialog(dialogTitle, dialogMessage, reloadButton, saveButton))
+            {
+                string processName = ProcessAssetManager.InvalidateEditingCheckout(currentProcess)
+                    ?? EditorPrefs.GetString(GlobalEditorHandler.LastEditedProcessNameKey);
+                GlobalEditorHandler.SetCurrentProcess(processName);
+            }
+            else if (currentProcess != null)
+            {
+                ProcessAssetManager.SaveOverExternalChange(currentProcess);
             }
         }
 
         private void OnDisable()
         {
+            pendingStepNavigation?.Pause();
+            pendingStepNavigation = null;
             ProcessAssetManager.ExternalFileChange -= OnExternalFileChange;
+            EditorApplication.update -= PromptForExternalFileChange;
             GlobalEditorHandler.ProcessWindowClosed(this);
         }
 
@@ -101,6 +148,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             lock (lockObject)
             {
                 isFileChanged = true;
+                lastFileChange = DateTime.UtcNow;
             }
         }
 
@@ -126,6 +174,7 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
         /// <inheritdoc/>
         internal override void SetChapter(IChapter chapter)
         {
+            chapterMenu.SynchronizeChapterSelection(chapter);
             SetupChapterHierarchy(chapter);
 
             currentChapter = chapter;
@@ -207,6 +256,129 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
             }
         }
 
+        internal static bool TryReadStepSize(IProcess process, IStep step, out Vector2 size)
+        {
+            foreach (ProcessGraphViewWindow window in Resources.FindObjectsOfTypeAll<ProcessGraphViewWindow>())
+            {
+                if (window.currentProcess == process && window.graphView != null &&
+                    window.graphView.TryReadStepSize(step, out size))
+                {
+                    return true;
+                }
+            }
+
+            size = Vector2.zero;
+            return false;
+        }
+
+        internal static void RefreshStepPositions(IProcess process, IReadOnlyCollection<Guid> stepIds)
+        {
+            foreach (ProcessGraphViewWindow window in Resources.FindObjectsOfTypeAll<ProcessGraphViewWindow>())
+            {
+                if (window.currentProcess == process && window.currentChapter != null)
+                {
+                    window.graphView?.RefreshStepPositions(stepIds);
+                }
+            }
+        }
+
+        internal static void RefreshAuthoringStructure(IReadOnlyCollection<IEntity> scopes)
+        {
+            foreach (ProcessGraphViewWindow window in Resources.FindObjectsOfTypeAll<ProcessGraphViewWindow>())
+            {
+                IProcess process = window.currentProcess;
+                if (process == null || window.graphView == null || !scopes.Any(scope => IsWithin(scope, process)))
+                {
+                    continue;
+                }
+
+                IChapter current = window.currentChapter;
+                if (!IsWithin(current, process))
+                {
+                    window.currentChapter = process.Data.FirstChapter;
+                    window.chapterMenu.SynchronizeChapterSelection(window.currentChapter);
+                    window.SetupChapterHierarchy(window.currentChapter);
+                    window.graphView.RefreshChapterStructure(window.currentChapter);
+                }
+                else
+                {
+                    window.chapterMenu.SynchronizeChapterSelection(current);
+                    if (scopes.Any(scope => FindContainingChapter(scope) == current))
+                    {
+                        window.graphView.RefreshChapterStructure(current);
+                    }
+                }
+
+                window.Repaint();
+            }
+        }
+
+        private static bool IsWithin(IEntity entity, IEntity ancestor)
+        {
+            for (IEntity current = entity; current != null; current = current.Parent)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static IChapter FindContainingChapter(IEntity entity)
+        {
+            for (IEntity current = entity; current != null; current = current.Parent)
+            {
+                if (current is IChapter chapter)
+                {
+                    return chapter;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Opens the current process editor and navigates to a live step without reloading its process.</summary>
+        internal static void NavigateToStep(IProcess process, IStep step)
+        {
+            if (FindLiveStep(process, step) == null) return;
+            GlobalEditorHandler.StartEditingProcess();
+            ProcessGraphViewWindow window = GetWindow<ProcessGraphViewWindow>();
+            window.pendingStepNavigation?.Pause();
+
+            // Newly opened editors must finish CreateGUI; a newer request replaces this wait.
+            bool finished = false;
+            window.pendingStepNavigation = window.rootVisualElement.schedule.Execute(() =>
+            {
+                ProcessStepSearch.Result result = FindLiveStep(process, step);
+                if (window == null || result == null)
+                {
+                    finished = true;
+                    return;
+                }
+                if (window.currentProcess != process || window.graphView == null || window.currentChapter == null) return;
+                window.NavigateTo(result);
+                finished = true;
+            }).Every(16).Until(() => finished);
+        }
+
+        private static ProcessStepSearch.Result FindLiveStep(IProcess process, IStep step)
+        {
+            if (process == null || step == null || process != GlobalEditorHandler.GetCurrentProcess()) return null;
+            return ProcessStepSearch.Find(process, string.Empty).FirstOrDefault(result => result.Step == step);
+        }
+
+        private void NavigateTo(ProcessStepSearch.Result result)
+        {
+            foreach (IChapter chapter in result.Chapters)
+            {
+                SetChapter(chapter);
+            }
+            graphView.SelectStep(result.Step, chapterViewContainer.resolvedStyle.width);
+            Focus();
+        }
+
         private Box ConstructChapterHierarchy()
         {
             Box box = new Box();
@@ -223,6 +395,13 @@ namespace VRBuilder.Core.Editor.UI.GraphView.Windows
 
         private void SetupChapterHierarchy(IChapter chapter)
         {
+            if (chapter == null)
+            {
+                chapterHierarchy.contentContainer.Clear();
+                chapterHierarchy.visible = false;
+                return;
+            }
+
             bool isRoot = GlobalEditorHandler.GetCurrentProcess().Data.Chapters.Contains(chapter);
             if (GlobalEditorHandler.GetCurrentProcess().Data.Chapters.Contains(chapter))
             {
