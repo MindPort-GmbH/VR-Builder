@@ -107,12 +107,10 @@ namespace VRBuilder.XRInteraction.Properties
         {
             Interactable.IsUsable = lockState == false;
 
-            if (IsBeingUsed)
+            // A step can lock use while the next step still needs the same grab.
+            if (lockState && IsBeingUsed)
             {
-                if (lockState)
-                {
-                    Interactable.ForceStopInteracting();
-                }
+                Interactable.StopUse();
             }
         }
 

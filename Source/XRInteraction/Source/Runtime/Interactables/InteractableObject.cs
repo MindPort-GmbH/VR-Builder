@@ -181,6 +181,12 @@ namespace VRBuilder.XRInteraction.Interactables
         /// <remarks>Interactions are not disabled immediately.</remarks>
         public virtual void ForceStopInteracting()
         {
+            StopUse();
+            StartCoroutine(StopInteractingForOneFrame());
+        }
+
+        internal void StopUse()
+        {
             if (IsActivated)
             {
                 OnDeactivated(new DeactivateEventArgs
@@ -190,7 +196,6 @@ namespace VRBuilder.XRInteraction.Interactables
                 });
             }
 
-            StartCoroutine(StopInteractingForOneFrame());
         }
 
         /// <summary>
@@ -289,7 +294,8 @@ namespace VRBuilder.XRInteraction.Interactables
         /// <seealso cref="OnActivated"/>
         protected override void OnDeactivated(DeactivateEventArgs arguments)
         {
-            if (isUsable)
+            // A lock may have disabled new activations before ending the current one.
+            if (IsActivated)
             {
                 IsActivated = false;
                 base.OnDeactivated(arguments);
