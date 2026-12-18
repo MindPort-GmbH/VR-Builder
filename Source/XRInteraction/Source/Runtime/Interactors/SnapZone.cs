@@ -535,7 +535,16 @@ namespace VRBuilder.XRInteraction.Interactors
             if (interactable.IsSelectableBy(this))
             {
                 interactionManager.SelectEnter(this, interactable);
-                interactable.transform.SetPositionAndRotation(attachTransform.position, attachTransform.rotation);
+
+                // Selection initializes the interactable's dynamic attach transform, if enabled.
+                Transform target = interactable.transform;
+                Transform targetAttach = interactable.GetAttachTransform(this);
+                Transform socketAttach = GetAttachTransform(interactable);
+                Quaternion rotation = socketAttach.rotation * Quaternion.Inverse(targetAttach.rotation);
+                target.SetPositionAndRotation(
+                    socketAttach.position + rotation * (target.position - targetAttach.position),
+                    rotation * target.rotation);
+
                 ForceSelectInteractable = interactable;
             }
             else
