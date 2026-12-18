@@ -140,8 +140,7 @@ namespace VRBuilder.XRInteraction.Properties
         {
             if (arguments.interactorObject is XRPokeInteractor)
             {
-                IsBeingTouched = false;
-                EmitUntouched();
+                ForceSetTouched(false);
             }
         }
 
@@ -158,7 +157,10 @@ namespace VRBuilder.XRInteraction.Properties
         protected override void InternalSetLocked(bool lockState)
         {
             Interactable.IsTouchable = lockState == false;
-            IsBeingTouched &= lockState == false;
+            if (lockState)
+            {
+                ForceSetTouched(false);
+            }
         }
 
         /// <inheritdoc />
