@@ -4,6 +4,7 @@
 }
 #title > Label
 {
+    min-width: 32px;
     -unity-font-style: bold;
 }
 
