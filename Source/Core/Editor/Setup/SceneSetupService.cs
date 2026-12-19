@@ -92,9 +92,12 @@ namespace VRBuilder.Core.Editor.Setup
             return string.IsNullOrWhiteSpace(requestId) ? null : ReadState(requestId)?.Result();
         }
 
-        internal static ISceneSetupConfiguration[] GetConfigurations()
+        internal static ISceneSetupConfiguration[] GetConfigurations(string configurationId = null)
         {
             return ReflectionUtils.GetConcreteImplementationsOf<ISceneSetupConfiguration>()
+                .Where(type => string.IsNullOrEmpty(configurationId)
+                    ? !type.IsDefined(typeof(HideInSceneSetupAttribute), inherit: true)
+                    : type.FullName == configurationId)
                 .Select(type => ReflectionUtils.CreateInstanceOfType(type))
                 .Cast<ISceneSetupConfiguration>()
                 .OrderBy(configuration => configuration.Priority)
@@ -343,10 +346,7 @@ namespace VRBuilder.Core.Editor.Setup
                 return null;
             }
 
-            ISceneSetupConfiguration[] configurations = GetConfigurations();
-            ISceneSetupConfiguration configuration = string.IsNullOrEmpty(request.ConfigurationId)
-                ? configurations.FirstOrDefault()
-                : configurations.FirstOrDefault(candidate => candidate.GetType().FullName == request.ConfigurationId);
+            ISceneSetupConfiguration configuration = GetConfigurations(request.ConfigurationId).FirstOrDefault();
             return configuration ?? throw new ArgumentException($"No scene setup configuration matches '{request.ConfigurationId}'.");
         }
 
