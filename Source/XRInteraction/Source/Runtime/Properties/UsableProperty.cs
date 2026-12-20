@@ -121,7 +121,7 @@ namespace VRBuilder.XRInteraction.Properties
         {
             if (IsBeingUsed)
             {
-                Interactable.ForceStopInteracting();
+                Interactable.StopUse();
             }
             else
             {
