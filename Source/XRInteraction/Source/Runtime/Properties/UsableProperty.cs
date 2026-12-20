@@ -105,15 +105,13 @@ namespace VRBuilder.XRInteraction.Properties
 
         protected override void InternalSetLocked(bool lockState)
         {
-            Interactable.IsUsable = lockState == false;
-
-            if (IsBeingUsed)
+            // OnDeactivated requires use to still be enabled when ending the current activation.
+            if (lockState && IsBeingUsed)
             {
-                if (lockState)
-                {
-                    Interactable.ForceStopInteracting();
-                }
+                Interactable.StopUse();
             }
+
+            Interactable.IsUsable = !lockState;
         }
 
         /// <summary>
