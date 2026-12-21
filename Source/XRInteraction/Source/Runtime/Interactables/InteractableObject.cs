@@ -181,6 +181,12 @@ namespace VRBuilder.XRInteraction.Interactables
         /// <remarks>Interactions are not disabled immediately.</remarks>
         public virtual void ForceStopInteracting()
         {
+            StopUse();
+            StartCoroutine(StopInteractingForOneFrame());
+        }
+
+        internal void StopUse()
+        {
             if (IsActivated)
             {
                 OnDeactivated(new DeactivateEventArgs
@@ -189,8 +195,6 @@ namespace VRBuilder.XRInteraction.Interactables
                     interactorObject = isSelected ? interactorsSelecting[0] as IXRActivateInteractor : null,
                 });
             }
-
-            StartCoroutine(StopInteractingForOneFrame());
         }
 
         /// <summary>
