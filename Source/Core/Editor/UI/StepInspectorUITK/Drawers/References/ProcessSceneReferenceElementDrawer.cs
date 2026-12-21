@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
+using VRBuilder.Core.Attributes;
 using VRBuilder.Core.Configuration;
 using VRBuilder.Core.Editor.UI.StepInspectorUITK.Tabs.Items;
 using VRBuilder.Core.Editor.UndoRedo;
 using VRBuilder.Core.SceneObjects;
 using VRBuilder.Core.Settings;
+using VRBuilder.Core.Utils;
 
 namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers.References
 {
@@ -20,6 +23,23 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers.References
     [DefaultProcessElementDrawer(typeof(ProcessSceneReferenceBase))]
     internal class ProcessSceneReferenceElementDrawer : ElementDrawer
     {
+        private sealed class SceneReferenceLabel : GUIContent
+        {
+            public string Placeholder { get; }
+
+            public SceneReferenceLabel(GUIContent label, string placeholder) : base(label)
+            {
+                Placeholder = placeholder;
+            }
+        }
+
+        public override GUIContent GetLabel(MemberInfo memberInfo, object memberOwner)
+        {
+            GUIContent label = base.GetLabel(memberInfo, memberOwner);
+            string placeholder = memberInfo.GetAttributes<DisplayPlaceholderAttribute>(true).FirstOrDefault()?.Placeholder;
+            return string.IsNullOrWhiteSpace(placeholder) ? label : new SceneReferenceLabel(label, placeholder);
+        }
+
         public override VisualElement CreateElement(object value, Action<object> changeCallback, GUIContent label)
         {
             ProcessSceneReferenceBase reference = value as ProcessSceneReferenceBase;
@@ -39,7 +59,7 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers.References
             row.AddToClassList("vrb-scene-ref__row");
             row.style.flexDirection = FlexDirection.Row;
 
-            Label dropBox = new Label(DescribeReference(reference))
+            Label dropBox = new Label(DescribeReference(reference, (label as SceneReferenceLabel)?.Placeholder))
             {
                 tooltip = BuildTooltip(reference)
             };
@@ -357,11 +377,11 @@ namespace VRBuilder.Core.Editor.UI.StepInspectorUITK.Drawers.References
 
         // ───────── presentation helpers ─────────
 
-        private static string DescribeReference(ProcessSceneReferenceBase reference)
+        private static string DescribeReference(ProcessSceneReferenceBase reference, string placeholder = null)
         {
             if (reference == null || reference.IsEmpty())
             {
-                return "Drop a game object here to assign it or any of its groups";
+                return placeholder ?? "Drop a game object here to assign it or any of its groups";
             }
 
             if (!RuntimeConfigurator.Exists)
